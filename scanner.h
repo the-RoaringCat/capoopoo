@@ -6,7 +6,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include <string.h>
-
+#include <stdarg.h>
 
 #include "common.h"
 
@@ -40,6 +40,11 @@ typedef struct da_tokens {
     TOKEN *items;
 } TOKENARRAY;
 
+typedef struct tokenarray_iterator {
+    TOKENARRAY ta;
+    int next;
+} TaIterator;
+
 typedef enum {
     NORMAL,
     QUOTE,
@@ -47,8 +52,35 @@ typedef enum {
 } STATE;
 
 int tokenize(const char *input, TOKENARRAY *user_t_array);
+TOKEN get_previous_token(TaIterator *iter);
+int match_tokens(TaIterator *iter, int count, ...);
+
 
 #if defined(SCANNER_IMPLEMENTATION)
+
+TOKEN get_previous_token(TaIterator *iter) {
+    if (iter->next == 0) return (TOKEN){VOID};
+
+    return iter->ta.items[iter->next - 1];
+}
+
+
+
+int match_tokens(TaIterator *iter, int count, ...) {
+    va_list args;
+    va_start(args, count);
+
+    for (int i = 0; i < count; i++) {
+        TOKENTYPE type = va_arg(args, TOKENTYPE);
+        if (type == iter->ta.items[iter->next].type) {
+            iter->next++; //consume
+            return 1;
+        }
+    }
+
+    va_end(args);
+    return 0;
+}
 
 static TOKENTYPE find_type(char c) {
     switch(c) {
