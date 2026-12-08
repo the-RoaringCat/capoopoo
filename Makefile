@@ -1,11 +1,22 @@
 CC = gcc
-CFLAGS = -Wall -Wextra -std=c11 -D SCANNER_IMPLEMENTATION -D PARSER_IMPLEMENTATION
+CFLAGS = -Wall -Wextra -g
+DEFINES = -D DEBUG_IMPLEMENTATION \
+          -D CHUNK_IMPLEMENTATION \
+          -D VALUE_IMPLEMENTATION \
+		  -D VM_IMPLEMENTATION
 
-main: main.c
-	$(CC) $(CFLAGS) main.c -o main
+TARGET = main
+SRC = main.c
 
-run: main
-	./main
+all: $(TARGET)
+
+$(TARGET): $(SRC)
+	$(CC) $(CFLAGS) $(DEFINES) -o $@ $^
+
+run: $(TARGET)
+	./$(TARGET)
 
 clean:
-	rm -f main
+	rm -f $(TARGET)
+
+.PHONY: all run clean

@@ -1,57 +1,41 @@
 #include <stdio.h>
+#include <stdint.h>
 #include <stdlib.h>
-#include "scanner.h"
-#include "parser.h"
 
 
 
-void walk_ast(EXPRESSION *ast) {
-    if (ast->type == BINARY) {
-        printf("(");
-        TOKEN t = ast->operator;
-        switch (t.type) {
-            case LEFT_PAREN:  printf("("); break;
-            case RIGHT_PAREN: printf(")"); break;
-            case COMMA:       printf(","); break;
-            case PLUS:        printf("+"); break;
-            case MINUS:       printf("-"); break;
-            case STAR:        printf("*"); break;
-            case SLASH:       printf("/"); break;
-            case DOT:         printf("."); break;
-        }
-        printf(" ");
-        walk_ast(ast->left);
-        printf(" ");
-        walk_ast(ast->right);
+#if defined(DEBUG_IMPLEMENTATION)
+#include "debug.h"
+#endif //DEBUG_IMPLEMENTATION
 
-        printf(")");
-    } else if (ast->type == LITERAL) {
-        printf("%lf", ast->literal.number);
-    }
-}
 
+
+#include "common.h"
+#include "chunk.h"
+#include "value.h"
+#include "vm.h"
 
 int main(int argc, char **argv) {
+    CHUNK chunk;
+    init_chunk(&chunk);
 
-    // const char *number = "123a";
-    // char *next = NULL;
-    // double d = strtod(&number[1], &next);
+    write_chunk(&chunk, OP_CONSTANT_16);
+    for (int i = 0; i < 256; i++) {
+        add_constant(&chunk, i);
+    }
+    int index = add_constant(&chunk, 256.1);
+    uint8_t h_index = (index & 0xFF00) >> 8;
+    uint8_t l_index = index & 0x00FF;
+    write_chunk(&chunk, l_index);
+    write_chunk(&chunk, h_index);
+    write_chunk(&chunk, OP_CONSTANT);
+    write_chunk(&chunk, 5);
+    write_chunk(&chunk, OP_RETURN);
 
-    // printf("%lf\n", d);
-    // printf("%s\n", next);
+    interpret(&chunk);
+    disassemble_chunk(&chunk);
+    
 
-    // int index = (next - &number[1]) / sizeof (char);
-    // printf("%d\n", index);
-    const char *expr = "8 / 4 * 2";
-    TOKENARRAY ta;
-    tokenize(expr, &ta);
-    printf("Tokens: \n");
-    print_ta(ta);
-
-    EXPRESSION *ast_expr;
-    parse(ta, &ast_expr);
-
-    walk_ast(ast_expr);
-    return 0;
+    free_chunk(&chunk);
 }
 
