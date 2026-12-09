@@ -6,6 +6,7 @@
 #include "chunk.h"
 #include "value.h"
 
+
 typedef struct virtual_machine {
     CHUNK *chunk;
     uint8_t *ip;
@@ -25,6 +26,20 @@ void interpret(CHUNK *chunk);
 
 #if defined(VM_IMPLEMENTATION)
 
+#if defined(DEBUG_IMPLEMENTATION)
+static void print_stack() {
+    printf("[");
+    for (Value *ptr = vm.stack; ptr < vm.stack_top; ptr++) {
+        if (ptr == vm.stack_top - 1) {
+            printf("%g", *ptr);
+            break;    
+        }
+        printf("%g, ", *ptr);
+    }
+    printf("]\n");
+}       
+#endif //DEBUG_IMPLEMENTATION
+
 void init_vm_stack() {
     vm.stack_top = vm.stack;
 }
@@ -42,11 +57,17 @@ void free_vm() {
 void push(Value value) {
     *(vm.stack_top) = value;
     vm.stack_top++;
+    #if defined(DEBUG_IMPLEMENTATION)
+        print_stack();
+    #endif //DEBUG_IMPLEMENTATION
 }
 
 Value pop() {
     vm.stack_top--;
     return *(vm.stack_top);
+    #if defined(DEBUG_IMPLEMENTATION)
+        print_stack();
+    #endif //DEBUG_IMPLEMENTATION
 }
 
 void interpret(CHUNK *chunk) {
@@ -56,18 +77,35 @@ void interpret(CHUNK *chunk) {
         uint8_t opcode = *vm.ip++;
         
         switch(opcode) {
-            Value constant;
+            #define binary(op) do {\
+                Value b = pop();\
+                push(pop() op b);\
+            } while(0)
+            
             case OP_RETURN:
                 return;
 
             case OP_CONSTANT:
-                constant = vm.chunk->constants.values[*vm.ip++];
-                printf("%g\n", constant);
+            case OP_CONSTANT_16:     
+                int offset = (opcode == OP_CONSTANT ? (*vm.ip++) : ((*vm.ip++) + ((*vm.ip++) << 8))); 
+                Value constant = vm.chunk->constants.values[offset]; 
+                push(constant);
                 break;
-            case OP_CONSTANT_16:
-                constant = vm.chunk->constants.values[(*vm.ip++) + ((*vm.ip++) << 8)]; //low then high
-                printf("%g\n", constant);
+
+            case OP_PLUS: 
+                binary(+);
                 break;
+            case OP_MINUS:
+                binary(-);
+                break;
+            case OP_MULTIPLY:
+                binary(*);
+                break;
+            case OP_DIVIDE:
+                binary(/);
+                break;
+            case OP_TEST_POP:
+                printf("%g\n", pop());
             default:
                 return;
         }

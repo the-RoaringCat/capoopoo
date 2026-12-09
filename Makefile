@@ -3,20 +3,22 @@ CFLAGS = -Wall -Wextra -g
 DEFINES = -D DEBUG_IMPLEMENTATION \
           -D CHUNK_IMPLEMENTATION \
           -D VALUE_IMPLEMENTATION \
-		  -D VM_IMPLEMENTATION
+          -D VM_IMPLEMENTATION
 
 TARGET = main
 SRC = main.c
 
+.PHONY: all run clean FORCE
+
 all: $(TARGET)
 
-$(TARGET): $(SRC)
-	$(CC) $(CFLAGS) $(DEFINES) -o $@ $^
+$(TARGET): $(SRC) FORCE
+	$(CC) $(CFLAGS) $(DEFINES) -o $@ $(SRC)
+
+FORCE:
 
 run: $(TARGET)
 	./$(TARGET)
 
 clean:
 	rm -f $(TARGET)
-
-.PHONY: all run clean

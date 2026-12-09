@@ -3,9 +3,11 @@
 
 #include "value.h"
 #include "chunk.h"
+#include "vm.h"
 
 int disassemble_instruction(CHUNK *chunk, int offset);
 void disassemble_chunk(CHUNK *chunk);
+
 
 #if defined(DEBUG_IMPLEMENTATION) 
 int disassemble_instruction(CHUNK *chunk, int offset) {
@@ -33,6 +35,19 @@ int disassemble_instruction(CHUNK *chunk, int offset) {
             constant = chunk->constants.values[constant_offset];
             printf("   [%d]->%g\n", constant_offset, constant);
             return offset + 3;
+        case OP_PLUS:
+            printf("OP_PLUS\n");
+            return offset + 1;
+        case OP_MINUS:
+            printf("OP_MINUS\n");
+            return offset + 1;
+        case OP_MULTIPLY:
+            printf("OP_MULTIPLY\n");
+            return offset + 1;
+        case OP_DIVIDE:
+            printf("OP_DIVIDE\n");
+            return offset + 1;
+            
         default:
             printf("UNKNOWN OP\n");
             return offset + 1;
@@ -46,6 +61,8 @@ void disassemble_chunk(CHUNK *chunk) {
         offset = disassemble_instruction(chunk, offset);
     }
 }
+
+
 
 #endif //DEBUG_IMPLEMENTATION
 
