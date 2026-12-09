@@ -5,7 +5,7 @@
 #include <stdlib.h>
 #include "chunk.h"
 #include "value.h"
-
+#include "compiler.h"
 
 typedef struct virtual_machine {
     CHUNK *chunk;
@@ -22,7 +22,8 @@ void free_vm();
 void init_vm_stack();
 void push(Value value);
 Value pop();
-void interpret(CHUNK *chunk);
+void interpret(const char *source);
+void run(CHUNK *chunk);
 
 #if defined(VM_IMPLEMENTATION)
 
@@ -70,7 +71,15 @@ Value pop() {
     #endif //DEBUG_IMPLEMENTATION
 }
 
-void interpret(CHUNK *chunk) {
+void interpret(const char *source) {
+    int rc; 
+    rc = compile(source);
+    if (rc == -1) return;
+
+    //run(NULL);
+}
+
+void run(CHUNK *chunk) {
     init_vm(chunk);
 
     while (1) {
@@ -79,7 +88,7 @@ void interpret(CHUNK *chunk) {
         switch(opcode) {
             #define binary(op) do {\
                 Value b = pop();\
-                push(pop() op b);\
+                vm.stack_top[-1] = vm.stack_top[-1] op b;\
             } while(0)
             
             case OP_RETURN:
@@ -105,9 +114,12 @@ void interpret(CHUNK *chunk) {
                 binary(/);
                 break;
             case OP_TEST_POP:
+                print_stack();
                 printf("%g\n", pop());
             default:
                 return;
+
+            #undef binary
         }
     }
 
