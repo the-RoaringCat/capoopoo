@@ -23,8 +23,11 @@ void repl() {
         if (fgets(line, 1024, stdin) == NULL) {
             printf("\n");
             return;
-        }        
+        }     
+        interpret(line);   
     }
+
+    
 }
 
 void run_file(char *path) {
@@ -38,7 +41,7 @@ void run_file(char *path) {
     size_t byte_read = fread(code, 1, len, fp);
     code[byte_read] = '\0'; //mark end of file 
     printf("script: %s\n", code);
-    compile(code);  
+    interpret(code);  
 }
 
 int main(int argc, char **argv) {

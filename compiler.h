@@ -1,31 +1,239 @@
 #ifndef COMPILER_H
 #define COMPILER_H
 
-#include "scanner.h"
+#include <stdarg.h>
 
-int compile(const char *source);
+
+#include "scanner.h"
+#include "chunk.h"
+#include "value.h"
+
+typedef struct parser {
+    TOKEN previous_token;
+    TOKEN current_token;
+} PARSER;
+
+typedef enum {
+  PREC_NONE = 0,
+  PREC_ASSIGNMENT,  // =
+  PREC_OR,          // or
+  PREC_AND,         // and
+  PREC_EQUALITY,    // == !=
+  PREC_COMPARISON,  // < > <= >=
+  PREC_TERM,        // + -
+  PREC_FACTOR,      // * /
+  PREC_UNARY,       // ! -
+  PREC_CALL,        // . ()
+  PREC_PRIMARY
+} Precedence;
+
+typedef void (*Operation)();
+
+typedef struct {
+    Operation prefix_op;
+    Operation infix_op;
+    Precedence precedence;
+} ParseRule;
+int compile(const char *source, CHUNK *chunk);
+void expression();
+void grouping();
+void unary();
+void binary();
+void number();
+void init_parser();
+void emit_bytes(int count, ...);
+
+ParseRule rules[] = {
+  [TOKEN_LEFT_PAREN]    = {grouping, NULL,   PREC_NONE},
+  [TOKEN_RIGHT_PAREN]   = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_LEFT_BRACE]    = {NULL,     NULL,   PREC_NONE}, 
+  [TOKEN_RIGHT_BRACE]   = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_COMMA]         = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_DOT]           = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_MINUS]         = {unary,    binary, PREC_TERM},
+  [TOKEN_PLUS]          = {NULL,     binary, PREC_TERM},
+  [TOKEN_SEMICOLON]     = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_SLASH]         = {NULL,     binary, PREC_FACTOR},
+  [TOKEN_STAR]          = {NULL,     binary, PREC_FACTOR},
+  [TOKEN_BANG]          = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_BANG_EQUAL]    = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_EQUAL]         = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_EQUAL_EQUAL]   = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_GREATER]       = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_GREATER_EQUAL] = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_LESS]          = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_LESS_EQUAL]    = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_IDENTIFIER]    = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_STRING]        = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_NUMBER]        = {number,   NULL,   PREC_NONE},
+  [TOKEN_AND]           = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_CLASS]         = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_ELSE]          = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_FALSE]         = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_FOR]           = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_FUN]           = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_IF]            = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_NIL]           = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_OR]            = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_PRINT]         = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_RETURN]        = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_SUPER]         = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_THIS]          = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_TRUE]          = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_VAR]           = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_WHILE]         = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_ERROR]         = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_EOF]           = {NULL,     NULL,   PREC_NONE},
+};
+
+PARSER parser;
+CHUNK *compiling_chunk;
+
+
 
 #if defined(COMPILER_IMPLEMENTATION)
+static CHUNK *get_current_chunk() {
+    return compiling_chunk;
+}
 
-int compile(const char *source) {
-    init_scanner(source);
+static void parser_advance() {
+    parser.previous_token = parser.current_token;
 
     while (1) {
-        TOKEN t = scan_a_token();
-
-        if (t.type == TOKEN_EOF) return 1;
-
-        printf("type: %d, content: ", t.type);
-
-        for (int i = 0; i < t.len; i++) {
-            printf("%c", t.start[i]);
-        }
-
-        printf("\n");
+        parser.current_token = scan_a_token();
+        if (parser.current_token.type != TOKEN_ERROR)
+            break;
+        
+        //report error
     }
+}
+
+static void consume(TokenType type) {
+    if (parser.current_token.type == type) {
+        parser_advance();
+        return;
+    }
+
+    //error if not match
+}
+
+static void add_number(double constant) {
+    int index = add_constant(get_current_chunk(), constant);
+    uint8_t index_high = (index & 0xFF00) >> 8; //higher 8bit
+    uint8_t index_low = index & 0x00FF;         //lower 8bit
+
+    if (index_high == 0) {
+        emit_bytes(2, OP_CONSTANT, index_low);
+        return;
+    }
+
+    emit_bytes(3, OP_CONSTANT_16, index_low, index_high);
+}
+
+void init_parser() {
+    return;
+}
+
+int compile(const char *source, CHUNK *chunk) {
+    compiling_chunk = chunk;
+
+    init_chunk(get_current_chunk());
+    init_parser();
+    init_scanner(source);
+
+    parser_advance();
+    expression();
+    consume(TOKEN_EOF);
+    emit_bytes(1, OP_TEST_POP);
+    return 1;
+}
+
+
+
+void parse_precedence(Precedence precedence) {
+    parser_advance();
+    TokenType operation = parser.previous_token.type;
+    Operation prefix_op = rules[operation].prefix_op;
+    if (prefix_op == NULL) {
+        //error: expecting expression
+    }
+   
+    prefix_op();
+
+    while (precedence <= rules[parser.current_token.type].precedence) {
+        parser_advance();
+        Operation infix_op = rules[parser.previous_token.type].infix_op;
+        infix_op();
+    }
+}
+
+void expression() {
+    parse_precedence(PREC_ASSIGNMENT);
+}
+
+void grouping() {
+    expression();
+    consume(TOKEN_RIGHT_PAREN);
+}
+
+void unary() {
+    TokenType operation = parser.previous_token.type;
+    //Precedence precedence = rules[operaiton].precedence;
+
+    switch (operation) {
+        case TOKEN_MINUS:
+            add_number(0);  //(-a) = (0 - a)
+            break;
+    }
+
+    parse_precedence(PREC_UNARY); //right associate
+
+    switch (operation) {
+        case TOKEN_MINUS:
+            emit_bytes(1, (uint8_t)OP_MINUS);
+            break;
+    }
+}
+
+void binary() {
+    TokenType operation = parser.previous_token.type;
+    Precedence precedence = rules[operation].precedence;
+
+    parse_precedence(precedence + 1); //left associate
+
+    switch (operation) {
+        case TOKEN_PLUS: 
+            emit_bytes(1, (uint8_t)OP_PLUS);
+            return;
+        case TOKEN_MINUS:
+            emit_bytes(1, (uint8_t)OP_MINUS);
+            return;
+        case TOKEN_STAR:
+            emit_bytes(1, (uint8_t)OP_MULTIPLY);
+            return;
+        case TOKEN_SLASH:
+            emit_bytes(1, (uint8_t)OP_DIVIDE);
+            return;
+    }
+}
+
+void number() {    
+    double constant = strtod(parser.previous_token.start, NULL);
+
+    add_number(constant);
     
 }
 
+void emit_bytes(int count, ...) {
+    va_list bytes;
+    va_start(bytes, count);
+
+    for (int i = 0; i < count; i++) {
+        uint8_t byte = va_arg(bytes, int);
+        write_chunk(get_current_chunk(), byte); 
+    }
+    va_end(bytes);
+}
 
 #endif //COMPILER_IMPLEMENTATION
 

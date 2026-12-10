@@ -73,10 +73,11 @@ Value pop() {
 
 void interpret(const char *source) {
     int rc; 
-    rc = compile(source);
+    CHUNK chunk;
+    rc = compile(source, &chunk);
     if (rc == -1) return;
 
-    //run(NULL);
+    run(&chunk);
 }
 
 void run(CHUNK *chunk) {

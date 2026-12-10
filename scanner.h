@@ -6,14 +6,14 @@
 
 
 typedef struct scanner {
-    char *start;
-    char *current;
+    const char *start;
+    const char *current;
     int line;
 } SCANNER;
 
 typedef enum token_type {
     // Single-character tokens.
-    TOKEN_LEFT_PAREN, TOKEN_RIGHT_PAREN,
+    TOKEN_LEFT_PAREN = 0, TOKEN_RIGHT_PAREN,
     TOKEN_LEFT_BRACE, TOKEN_RIGHT_BRACE,
     TOKEN_COMMA, TOKEN_DOT, TOKEN_MINUS, TOKEN_PLUS,
     TOKEN_SEMICOLON, TOKEN_SLASH, TOKEN_STAR,
@@ -43,15 +43,12 @@ typedef struct token {
 SCANNER scanner;
 
 void init_scanner(const char *source);
-char advance();
-char peek(int which);
 TOKEN make_token(TokenType type);
 void skip_whitespace();
 TOKEN make_number_token();
 TOKEN make_string_token();
 TOKEN make_identifier_token();
 TOKEN scan_a_token();
-TOKEN number();
 
 
 #if defined(SCANNER_IMPLEMENTATION)
@@ -62,12 +59,12 @@ void init_scanner(const char *source) {
     scanner.line = 1;
 }
 
-char advance() {
+static char scanner_advance() {
     scanner.current++;
     return scanner.current[-1];
 }
 
-char peek(int which) {
+static char peek(int which) {
     return scanner.current[which];
 }
 
@@ -80,7 +77,7 @@ TOKEN make_token(TokenType type) {
 TOKEN scan_a_token() {
     skip_whitespace();
     scanner.start = scanner.current;
-    char c = advance();
+    char c = scanner_advance();
 
     if (c == '\0') 
         return make_token(TOKEN_EOF);
@@ -109,28 +106,28 @@ TOKEN scan_a_token() {
 
         case '=':
             if (peek(0) == '=') {
-                advance();
+                scanner_advance();
                 return make_token(TOKEN_EQUAL_EQUAL);
             }
             return make_token(TOKEN_EQUAL);
 
         case '!':
             if (peek(0) == '=') {
-                advance();
+                scanner_advance();
                 return make_token(TOKEN_BANG_EQUAL);
             }
             return make_token(TOKEN_BANG);
 
         case '<':
             if (peek(0) == '=') {
-                advance();
+                scanner_advance();
                 return make_token(TOKEN_LESS_EQUAL);
             }
             return make_token(TOKEN_LESS);
 
         case '>':
             if (peek(0) == '=') {
-                advance();
+                scanner_advance();
                 return make_token(TOKEN_GREATER_EQUAL);
             }
             return make_token(TOKEN_GREATER);
@@ -150,24 +147,25 @@ void skip_whitespace() {
         if (c == '\n')
             scanner.line++;
 
-        advance();
+        scanner_advance();
     }
 }
 
 TOKEN make_number_token() {
     while (isdigit(peek(0)))
-        advance();
+        scanner_advance();
 
     if (peek(0) == '.' && isdigit(peek(1)))
-        advance(); //consume the dot
+        scanner_advance(); //consume the dot
 
     while (isdigit(peek(0)))
-        advance();
+        scanner_advance();
 
     return make_token(TOKEN_NUMBER);
 }
 
 TOKEN make_string_token() {
+    scanner.start++; //skip the consumed front "
     while (1) {
         char c = peek(0);
 
@@ -176,11 +174,11 @@ TOKEN make_string_token() {
 
         if (c == '\"') {
             TOKEN t = make_token(TOKEN_STRING);
-            advance(); //consume but not include in the token
+            scanner_advance(); //consume but not include in the token
             return t;
         }
 
-        advance();
+        scanner_advance();
     }
     
 }
@@ -220,7 +218,7 @@ TOKEN make_identifier_token() {
         if (!(isalpha(c) || c == '_' || isdigit(c))) 
             break;
 
-        advance();
+        scanner_advance();
     }
 
     TOKEN t = make_token(TOKEN_IDENTIFIER);
