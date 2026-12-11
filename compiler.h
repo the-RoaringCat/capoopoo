@@ -40,6 +40,7 @@ void grouping();
 void unary();
 void binary();
 void number();
+void literal();
 void init_parser();
 void emit_bytes(int count, ...);
 
@@ -55,31 +56,31 @@ ParseRule rules[] = {
   [TOKEN_SEMICOLON]     = {NULL,     NULL,   PREC_NONE},
   [TOKEN_SLASH]         = {NULL,     binary, PREC_FACTOR},
   [TOKEN_STAR]          = {NULL,     binary, PREC_FACTOR},
-  [TOKEN_BANG]          = {NULL,     NULL,   PREC_NONE},
-  [TOKEN_BANG_EQUAL]    = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_BANG]          = {unary,     NULL,   PREC_NONE},
+  [TOKEN_BANG_EQUAL]    = {NULL,     binary, PREC_EQUALITY},
   [TOKEN_EQUAL]         = {NULL,     NULL,   PREC_NONE},
-  [TOKEN_EQUAL_EQUAL]   = {NULL,     NULL,   PREC_NONE},
-  [TOKEN_GREATER]       = {NULL,     NULL,   PREC_NONE},
-  [TOKEN_GREATER_EQUAL] = {NULL,     NULL,   PREC_NONE},
-  [TOKEN_LESS]          = {NULL,     NULL,   PREC_NONE},
-  [TOKEN_LESS_EQUAL]    = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_EQUAL_EQUAL]   = {NULL,     binary, PREC_EQUALITY},
+  [TOKEN_GREATER]       = {NULL,     binary, PREC_COMPARISON},
+  [TOKEN_GREATER_EQUAL] = {NULL,     binary, PREC_COMPARISON},
+  [TOKEN_LESS]          = {NULL,     binary, PREC_COMPARISON},
+  [TOKEN_LESS_EQUAL]    = {NULL,     binary, PREC_COMPARISON},
   [TOKEN_IDENTIFIER]    = {NULL,     NULL,   PREC_NONE},
   [TOKEN_STRING]        = {NULL,     NULL,   PREC_NONE},
   [TOKEN_NUMBER]        = {number,   NULL,   PREC_NONE},
   [TOKEN_AND]           = {NULL,     NULL,   PREC_NONE},
   [TOKEN_CLASS]         = {NULL,     NULL,   PREC_NONE},
   [TOKEN_ELSE]          = {NULL,     NULL,   PREC_NONE},
-  [TOKEN_FALSE]         = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_FALSE]         = {literal,     NULL,   PREC_NONE},
   [TOKEN_FOR]           = {NULL,     NULL,   PREC_NONE},
   [TOKEN_FUN]           = {NULL,     NULL,   PREC_NONE},
   [TOKEN_IF]            = {NULL,     NULL,   PREC_NONE},
-  [TOKEN_NIL]           = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_NIL]           = {literal,     NULL,   PREC_NONE},
   [TOKEN_OR]            = {NULL,     NULL,   PREC_NONE},
   [TOKEN_PRINT]         = {NULL,     NULL,   PREC_NONE},
   [TOKEN_RETURN]        = {NULL,     NULL,   PREC_NONE},
   [TOKEN_SUPER]         = {NULL,     NULL,   PREC_NONE},
   [TOKEN_THIS]          = {NULL,     NULL,   PREC_NONE},
-  [TOKEN_TRUE]          = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_TRUE]          = {literal,     NULL,   PREC_NONE},
   [TOKEN_VAR]           = {NULL,     NULL,   PREC_NONE},
   [TOKEN_WHILE]         = {NULL,     NULL,   PREC_NONE},
   [TOKEN_ERROR]         = {NULL,     NULL,   PREC_NONE},
@@ -96,7 +97,7 @@ static CHUNK *get_current_chunk() {
     return compiling_chunk;
 }
 
-static void compile_error(char *message) {
+static void compile_error(const char *message) {
     printf("At line %d: error: %s\n", parser.current_token.line, message);
 }
 
@@ -124,7 +125,7 @@ static void consume(TokenType type, char *message) {
 }
 
 static void add_number(double constant) {
-    int index = add_constant(get_current_chunk(), constant);
+    int index = add_constant(get_current_chunk(), NUMBER_INIT(constant));
     uint8_t index_high = (index & 0xFF00) >> 8; //higher 8bit
     uint8_t index_low = index & 0x00FF;         //lower 8bit
 
@@ -149,6 +150,9 @@ int compile(const char *source, CHUNK *chunk) {
 
     parser_advance();
     expression();
+
+    //this consume is problematic as after consuming EOF, it scan for another token
+    //this is resolved in scanner where it would peek for '\0' so it keep returning EOF
     consume(TOKEN_EOF, "expecting an EOF token at the end of file");
     emit_bytes(1, OP_TEST_POP);
     return 1;
@@ -177,6 +181,16 @@ void expression() {
     parse_precedence(PREC_ASSIGNMENT);
 }
 
+void literal() {
+    TokenType type = parser.previous_token.type;
+
+    switch (type) {
+        case TOKEN_NIL: emit_bytes(1, (uint8_t)OP_NIL); break;
+        case TOKEN_TRUE: emit_bytes(1, (uint8_t)OP_TRUE); break;
+        case TOKEN_FALSE: emit_bytes(1, (uint8_t)OP_FALSE); break;
+    }
+}
+
 void grouping() {
     expression();
     consume(TOKEN_RIGHT_PAREN, "expecting a right parenthesis ')'");
@@ -197,6 +211,10 @@ void unary() {
     switch (operation) {
         case TOKEN_MINUS:
             emit_bytes(1, (uint8_t)OP_MINUS);
+            break;
+
+        case TOKEN_BANG:
+            emit_bytes(1, (uint8_t)OP_NOT);
             break;
     }
 }
@@ -219,6 +237,25 @@ void binary() {
             return;
         case TOKEN_SLASH:
             emit_bytes(1, (uint8_t)OP_DIVIDE);
+            return;
+
+        case TOKEN_BANG_EQUAL:
+            emit_bytes(2, (uint8_t)OP_EQUAL, (uint8_t)OP_NOT);
+            return;
+        case TOKEN_EQUAL_EQUAL:
+            emit_bytes(1, (uint8_t)OP_EQUAL);
+            return;
+        case TOKEN_LESS:
+            emit_bytes(1, (uint8_t)OP_LESS_THAN);
+            return;
+        case TOKEN_LESS_EQUAL:
+            emit_bytes(2, (uint8_t)OP_GREATER_THAN, (uint8_t)OP_NOT);
+            return;
+        case TOKEN_GREATER:
+            emit_bytes(1, (uint8_t)OP_GREATER_THAN);
+            return;
+        case TOKEN_GREATER_EQUAL:
+            emit_bytes(2, (uint8_t)OP_LESS_THAN, (uint8_t)OP_NOT);
             return;
     }
 }

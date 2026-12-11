@@ -33,10 +33,11 @@ static void print_stack() {
     printf("[");
     for (Value *ptr = vm.stack; ptr < vm.stack_top; ptr++) {
         if (ptr == vm.stack_top - 1) {
-            printf("%g", *ptr);
+            print_value(*ptr);
             break;    
         }
-        printf("%g, ", *ptr);
+        print_value(*ptr);
+        printf(",");
     }
     printf("]\n");
 }       
@@ -72,6 +73,10 @@ Value pop() {
     #endif //DEBUG_IMPLEMENTATION
 }
 
+Value vm_stack_peek(int which) {
+    return vm.stack_top[-1 - which];
+}
+
 void interpret(const char *source) {
     int rc; 
     CHUNK chunk;
@@ -83,8 +88,23 @@ void interpret(const char *source) {
     #if defined(DEBUG_IMPLEMENTATION)
     disassemble_chunk(&chunk);
     #endif //DEBUG_IMPLEMENTATION
+}
 
 
+void vm_compare_values() {
+    Value b = vm_stack_peek(0);
+    Value a = vm_stack_peek(1);
+
+    uint8_t result = are_values_equal(a, b);
+
+    vm.stack_top[-2] = BOOL_INIT(result);
+    pop();
+}
+
+
+
+void vm_inverse_value() {
+    vm.stack_top[-1] = BOOL_INIT((1 - value_booleaness(vm_stack_peek(0))));
 }
 
 void run(CHUNK *chunk) {
@@ -94,11 +114,18 @@ void run(CHUNK *chunk) {
         uint8_t opcode = *vm.ip++;
         
         switch(opcode) {
-            #define binary(op) do {\
-                Value b = pop();\
-                vm.stack_top[-1] = vm.stack_top[-1] op b;\
+            //operand b then operand a
+            #define BINARY(RETURN_TYPE, op) do {\
+                Value b = vm_stack_peek(0);\
+                Value a = vm_stack_peek(1);\
+                if (IS_NUMBER(a) && IS_NUMBER(b)) {\
+                    vm.stack_top[-2] = RETURN_TYPE(a.number op b.number);\
+                    pop();\
+                } else {\
+                    /*runtime error*/\
+                }\
             } while(0)
-            
+
             case OP_RETURN:
                 return;
 
@@ -109,25 +136,29 @@ void run(CHUNK *chunk) {
                 push(constant);
                 break;
 
-            case OP_PLUS: 
-                binary(+);
-                break;
-            case OP_MINUS:
-                binary(-);
-                break;
-            case OP_MULTIPLY:
-                binary(*);
-                break;
-            case OP_DIVIDE:
-                binary(/);
-                break;
+            case OP_PLUS: BINARY(NUMBER_INIT, +); break;
+            case OP_MINUS: BINARY(NUMBER_INIT, -); break;
+            case OP_MULTIPLY: BINARY(NUMBER_INIT, *); break;
+            case OP_DIVIDE: BINARY(NUMBER_INIT, /); break;
+
+            case OP_EQUAL: vm_compare_values(); break;
+            case OP_LESS_THAN: BINARY(BOOL_INIT, <); break;
+            case OP_GREATER_THAN: BINARY(BOOL_INIT, >); break;
+
+            case OP_NOT: vm_inverse_value(); break;
+
+            case OP_NIL: push(NIL_INIT); break;
+            case OP_TRUE: push(BOOL_INIT(1)); break;
+            case OP_FALSE: push(BOOL_INIT(0)); break;
+
             case OP_TEST_POP:
                 print_stack();
-                printf("%g\n", pop());
+                print_value(pop());
+                printf("\n");
             default:
                 return;
 
-            #undef binary
+#undef BINARY
         }
     }
 

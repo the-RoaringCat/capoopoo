@@ -25,6 +25,13 @@ typedef enum opcode {
     OP_MINUS,
     OP_MULTIPLY,
     OP_DIVIDE,
+    OP_EQUAL,
+    OP_LESS_THAN,
+    OP_GREATER_THAN,
+    OP_NOT,
+    OP_NIL,
+    OP_TRUE,
+    OP_FALSE,
     OP_TEST_POP
 } OPCODE;
 

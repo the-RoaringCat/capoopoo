@@ -26,15 +26,20 @@ int disassemble_instruction(CHUNK *chunk, int offset) {
             printf("OP_CONSTANT");
             constant_offset = chunk->bytes[offset + 1];
             constant = chunk->constants.values[constant_offset];
-            printf("      [%d]->%g\n", constant_offset, constant);
+            printf("      [%d]->", constant_offset);
+            print_value(constant);
+            printf("\n");
             return offset + 2;
 
         case OP_CONSTANT_16:
             printf("OP_CONSTANT_16");
             constant_offset = (chunk->bytes[offset + 2] << 8) + chunk->bytes[offset + 1];
             constant = chunk->constants.values[constant_offset];
-            printf("   [%d]->%g\n", constant_offset, constant);
+            printf("   [%d]->", constant_offset);
+            print_value(constant);
+            printf("\n");
             return offset + 3;
+
         case OP_PLUS:
             printf("OP_PLUS\n");
             return offset + 1;
@@ -46,6 +51,38 @@ int disassemble_instruction(CHUNK *chunk, int offset) {
             return offset + 1;
         case OP_DIVIDE:
             printf("OP_DIVIDE\n");
+            return offset + 1;
+
+        case OP_EQUAL:
+            printf("OP_EQUAL\n");
+            return offset + 1;
+
+        case OP_LESS_THAN:
+            printf("OP_LESS_THAN\n");
+            return offset + 1;
+
+        case OP_GREATER_THAN:
+            printf("OP_GREATER_THAN\n");
+            return offset + 1;
+
+        case OP_NOT:
+            printf("OP_NOT\n");
+            return offset + 1;
+
+        case OP_TEST_POP:
+            printf("OP_TEST_POP\n");
+            return offset + 1;
+
+        case OP_NIL:
+            printf("OP_NIL\n");
+            return offset + 1;
+
+        case OP_TRUE:
+            printf("OP_TRUE\n");
+            return offset + 1;
+
+        case OP_FALSE:
+            printf("OP_FALSE\n");
             return offset + 1;
             
         default:

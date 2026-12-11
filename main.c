@@ -24,6 +24,7 @@ void repl() {
             printf("\n");
             return;
         }     
+        printf("\n");
         interpret(line);   
     }
 

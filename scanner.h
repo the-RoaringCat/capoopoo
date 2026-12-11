@@ -78,10 +78,12 @@ TOKEN make_token(TokenType type) {
 TOKEN scan_a_token() {
     skip_whitespace();
     scanner.start = scanner.current;
-    char c = scanner_advance();
-
+    char c = peek(0);
+    
     if (c == '\0') 
         return make_token(TOKEN_EOF);
+
+    c = scanner_advance();
 
     if (isdigit(c)) 
         return make_number_token();
@@ -133,7 +135,9 @@ TOKEN scan_a_token() {
             }
             return make_token(TOKEN_GREATER);
     }
-
+    fprintf(stderr, "Unexpected character: 0x%02X\n",
+        (unsigned int)(unsigned char)c);
+    
     return make_error_token("undefined symbol");
 }
 
