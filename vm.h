@@ -6,6 +6,7 @@
 #include "chunk.h"
 #include "value.h"
 #include "compiler.h"
+#include "debug.h"
 
 typedef struct virtual_machine {
     CHUNK *chunk;
@@ -78,6 +79,12 @@ void interpret(const char *source) {
     if (rc == -1) return;
 
     run(&chunk);
+
+    #if defined(DEBUG_IMPLEMENTATION)
+    disassemble_chunk(&chunk);
+    #endif //DEBUG_IMPLEMENTATION
+
+
 }
 
 void run(CHUNK *chunk) {

@@ -48,6 +48,7 @@ void skip_whitespace();
 TOKEN make_number_token();
 TOKEN make_string_token();
 TOKEN make_identifier_token();
+TOKEN make_error_token(const char *message);
 TOKEN scan_a_token();
 
 
@@ -133,7 +134,7 @@ TOKEN scan_a_token() {
             return make_token(TOKEN_GREATER);
     }
 
-    return make_token(TOKEN_ERROR);
+    return make_error_token("undefined symbol");
 }
 
 
@@ -149,6 +150,15 @@ void skip_whitespace() {
 
         scanner_advance();
     }
+}
+
+TOKEN make_error_token(const char *message) {
+    TOKEN t = make_token(TOKEN_ERROR);
+
+    t.start = message;
+    t.len = strlen(message);
+
+    return t;
 }
 
 TOKEN make_number_token() {
@@ -170,7 +180,7 @@ TOKEN make_string_token() {
         char c = peek(0);
 
         if (c == '\0')
-            return make_token(TOKEN_ERROR);
+            return make_error_token("missing terminating \" character");
 
         if (c == '\"') {
             TOKEN t = make_token(TOKEN_STRING);

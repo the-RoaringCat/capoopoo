@@ -3,7 +3,7 @@
 
 #include "value.h"
 #include "chunk.h"
-#include "vm.h"
+
 
 int disassemble_instruction(CHUNK *chunk, int offset);
 void disassemble_chunk(CHUNK *chunk);

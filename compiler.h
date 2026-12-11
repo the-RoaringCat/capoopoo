@@ -96,6 +96,10 @@ static CHUNK *get_current_chunk() {
     return compiling_chunk;
 }
 
+static void compile_error(char *message) {
+    printf("At line %d: error: %s\n", parser.current_token.line, message);
+}
+
 static void parser_advance() {
     parser.previous_token = parser.current_token;
 
@@ -104,17 +108,19 @@ static void parser_advance() {
         if (parser.current_token.type != TOKEN_ERROR)
             break;
         
-        //report error
+        compile_error(parser.current_token.start);
     }
 }
 
-static void consume(TokenType type) {
+
+
+static void consume(TokenType type, char *message) {
     if (parser.current_token.type == type) {
         parser_advance();
         return;
     }
 
-    //error if not match
+    compile_error(message);
 }
 
 static void add_number(double constant) {
@@ -143,7 +149,7 @@ int compile(const char *source, CHUNK *chunk) {
 
     parser_advance();
     expression();
-    consume(TOKEN_EOF);
+    consume(TOKEN_EOF, "expecting an EOF token at the end of file");
     emit_bytes(1, OP_TEST_POP);
     return 1;
 }
@@ -155,7 +161,7 @@ void parse_precedence(Precedence precedence) {
     TokenType operation = parser.previous_token.type;
     Operation prefix_op = rules[operation].prefix_op;
     if (prefix_op == NULL) {
-        //error: expecting expression
+        compile_error("expecting an expression");
     }
    
     prefix_op();
@@ -173,7 +179,7 @@ void expression() {
 
 void grouping() {
     expression();
-    consume(TOKEN_RIGHT_PAREN);
+    consume(TOKEN_RIGHT_PAREN, "expecting a right parenthesis ')'");
 }
 
 void unary() {
