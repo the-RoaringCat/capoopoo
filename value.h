@@ -8,14 +8,36 @@
 #define NIL_INIT            ((Value){.type = VAL_NIL, .number = 0})
 #define NUMBER_INIT(value)  (Value){.type = VAL_NUMBER, .number = (value)}
 
+#define STRING_INIT(obj_p)  (Value){.type = VAL_STRING, .object = (obj_p)}
+
+
 #define IS_NUMBER(value)    (value.type == VAL_NUMBER)
 #define IS_NIL(value)       (value.type == VAL_NIL)
 #define IS_BOOL(value)      (value.type == VAL_BOOL)
+#define IS_STRING(value)    (value.type == VAL_STRING)
+
+#define AS_OBJ_STRING(value)    ((OBJ_STRING *)value.object)
+
+typedef enum {
+    STRING = 0
+} ObjectType;
+
+typedef struct object {
+    ObjectType type; 
+} OBJECT;
+
+typedef struct obj_string {
+    OBJECT object;
+    int len;
+    const char *constant_string;
+    char string[];
+} OBJ_STRING;
 
 typedef enum {
     VAL_BOOL = 0,
     VAL_NIL,
-    VAL_NUMBER
+    VAL_NUMBER,
+    VAL_STRING
 } ValueType;
 
 typedef struct value {
@@ -23,6 +45,7 @@ typedef struct value {
     union {
         double number;
         uint8_t boolean;
+        OBJECT *object;
     };
 } Value;
 
@@ -41,6 +64,8 @@ void write_value_array(ValueArray *va, Value constant);
 void print_value(Value value);
 uint8_t are_values_equal(Value a, Value b);
 uint8_t value_booleaness(Value a);
+
+OBJECT *obj_constant_string_init(int len, const char *start);
 
 #if defined(VALUE_IMPLEMENTATION)
 
@@ -66,6 +91,9 @@ void print_value(Value value) {
         printf("%s", value.boolean ? "true" : "false");
     } else if (IS_NIL(value)) {
         printf("nil");
+    } else if (IS_STRING(value)) {
+        OBJ_STRING *obj_str_p = AS_OBJ_STRING(value);
+        printf("%.*s", obj_str_p->len, (obj_str_p->constant_string ? obj_str_p->constant_string : obj_str_p->string));
     }
 }
 
@@ -89,6 +117,41 @@ uint8_t value_booleaness(Value a) {
         return 0;
 
     return 1;
+}
+
+OBJECT *obj_constant_string_init(int len, const char *start) {
+    OBJ_STRING *obj_str_p = (OBJ_STRING *)malloc(sizeof(OBJECT));
+    obj_str_p->len = len;
+    obj_str_p->constant_string = start;
+
+    OBJECT *obj_p = (OBJECT *)obj_str_p;
+    obj_p->type = STRING;
+    return obj_p;
+}
+
+OBJECT *obj_string_concatenate(Value a, Value b) {
+    //a then b
+    OBJ_STRING *obj_str_a = AS_OBJ_STRING(a);
+    OBJ_STRING *obj_str_b = AS_OBJ_STRING(b);
+
+    int new_len = obj_str_a->len + obj_str_b->len;
+
+    OBJ_STRING *obj_str_new = (OBJ_STRING *)malloc(sizeof(OBJECT) + sizeof(char) * new_len);
+    obj_str_new->len = new_len;
+    obj_str_new->constant_string = NULL;
+
+    
+    strncpy(obj_str_new->string, 
+        obj_str_a->constant_string == NULL ? obj_str_a->string : obj_str_a->constant_string, 
+        obj_str_a->len);
+    
+    strncpy(obj_str_new->string + obj_str_a->len, 
+        obj_str_b->constant_string == NULL ? obj_str_b->string : obj_str_b->constant_string, 
+        obj_str_b->len);    
+
+    OBJECT *obj_new = (OBJECT *)obj_str_new;
+    obj_new->type = STRING;
+    return obj_new;
 }
 
 #endif //VALUE_IMPLEMENTATION

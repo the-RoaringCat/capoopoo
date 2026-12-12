@@ -136,7 +136,15 @@ void run(CHUNK *chunk) {
                 push(constant);
                 break;
 
-            case OP_PLUS: BINARY(NUMBER_INIT, +); break;
+            case OP_PLUS: 
+                if (IS_STRING(vm_stack_peek(1)) && IS_STRING(vm_stack_peek(0))) {
+                    //mem leak here
+                    vm.stack_top[-2] = STRING_INIT(obj_string_concatenate(vm_stack_peek(1), vm_stack_peek(0)));
+                    pop();
+                } else {
+                    BINARY(NUMBER_INIT, +); 
+                }
+                break;
             case OP_MINUS: BINARY(NUMBER_INIT, -); break;
             case OP_MULTIPLY: BINARY(NUMBER_INIT, *); break;
             case OP_DIVIDE: BINARY(NUMBER_INIT, /); break;

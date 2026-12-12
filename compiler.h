@@ -40,6 +40,7 @@ void grouping();
 void unary();
 void binary();
 void number();
+void string();
 void literal();
 void init_parser();
 void emit_bytes(int count, ...);
@@ -65,7 +66,7 @@ ParseRule rules[] = {
   [TOKEN_LESS]          = {NULL,     binary, PREC_COMPARISON},
   [TOKEN_LESS_EQUAL]    = {NULL,     binary, PREC_COMPARISON},
   [TOKEN_IDENTIFIER]    = {NULL,     NULL,   PREC_NONE},
-  [TOKEN_STRING]        = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_STRING]        = {string,     NULL,   PREC_NONE},
   [TOKEN_NUMBER]        = {number,   NULL,   PREC_NONE},
   [TOKEN_AND]           = {NULL,     NULL,   PREC_NONE},
   [TOKEN_CLASS]         = {NULL,     NULL,   PREC_NONE},
@@ -124,8 +125,8 @@ static void consume(TokenType type, char *message) {
     compile_error(message);
 }
 
-static void add_number(double constant) {
-    int index = add_constant(get_current_chunk(), NUMBER_INIT(constant));
+static void emit_constant(Value constant) {
+    int index = add_constant(get_current_chunk(), constant);
     uint8_t index_high = (index & 0xFF00) >> 8; //higher 8bit
     uint8_t index_low = index & 0x00FF;         //lower 8bit
 
@@ -202,7 +203,7 @@ void unary() {
 
     switch (operation) {
         case TOKEN_MINUS:
-            add_number(0);  //(-a) = (0 - a)
+            emit_constant(NUMBER_INIT(0));  //(-a) = (0 - a)
             break;
     }
 
@@ -260,11 +261,15 @@ void binary() {
     }
 }
 
+void string() {
+    emit_constant(STRING_INIT(
+        obj_constant_string_init(parser.previous_token.len, parser.previous_token.start)));
+}
+
 void number() {    
     double constant = strtod(parser.previous_token.start, NULL);
 
-    add_number(constant);
-    
+    emit_constant(NUMBER_INIT(constant));   
 }
 
 void emit_bytes(int count, ...) {
