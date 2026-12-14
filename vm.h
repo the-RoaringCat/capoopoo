@@ -7,6 +7,7 @@
 #include "value.h"
 #include "compiler.h"
 #include "debug.h"
+#include "hash_table.h"
 
 typedef struct virtual_machine {
     CHUNK *chunk;
@@ -14,6 +15,9 @@ typedef struct virtual_machine {
 
     Value stack[1024];
     Value *stack_top;
+
+    HashTable global_variables;
+    HashTable string_pool;
 } VM;
 
 VM vm;
@@ -21,6 +25,7 @@ VM vm;
 void init_vm(CHUNK *chunk);
 void free_vm();
 void init_vm_stack();
+OBJ_STRING *vm_allocate_string(OBJ_STRING *string);
 void push(Value value);
 Value pop();
 void interpret(const char *source);
@@ -51,6 +56,8 @@ void init_vm(CHUNK *chunk) {
     vm.chunk = chunk;
     vm.ip = chunk->bytes;
     init_vm_stack();
+    hash_table_init(&vm.global_variables);
+    hash_table_init(&vm.string_pool);
 }
 
 void free_vm() {
@@ -58,6 +65,9 @@ void free_vm() {
 }
 
 void push(Value value) {
+    if (IS_STRING(value)) {
+        value.object = (OBJECT *)vm_allocate_string(AS_OBJ_STRING(value));
+    }
     *(vm.stack_top) = value;
     vm.stack_top++;
     #if defined(DEBUG_IMPLEMENTATION)
@@ -82,12 +92,12 @@ void interpret(const char *source) {
     CHUNK chunk;
     rc = compile(source, &chunk);
     if (rc == -1) return;
-
-    run(&chunk);
-
     #if defined(DEBUG_IMPLEMENTATION)
     disassemble_chunk(&chunk);
     #endif //DEBUG_IMPLEMENTATION
+    run(&chunk);
+
+    
 }
 
 
@@ -106,6 +116,52 @@ void vm_compare_values() {
 void vm_inverse_value() {
     vm.stack_top[-1] = BOOL_INIT((1 - value_booleaness(vm_stack_peek(0))));
 }
+
+OBJ_STRING *vm_string_intern(OBJ_STRING *string) {
+    if (vm.string_pool.count == 0)
+        return NULL;
+
+    int index = string->hash_value % vm.string_pool.capacity;
+    while (1) {
+        ENTRY *entry = &vm.string_pool.entries[index];
+        if (entry->key == NULL) {
+            return NULL;
+        } else if (entry->key->len == string->len && entry->key->hash_value == string->hash_value &&
+                memcmp(GET_STRING(entry->key), GET_STRING(string), string->len) == 0) {
+            return entry->key;
+        }
+        index = (index + 1) % vm.string_pool.capacity;
+    }
+}
+
+OBJ_STRING *vm_allocate_string(OBJ_STRING *string) {
+    OBJ_STRING *intern = vm_string_intern(string);
+
+    if (intern == NULL) {
+        hash_set_put(&vm.string_pool, string);
+        return string;
+    }
+
+    //memory leak?
+    return intern;
+}
+
+void vm_allocate_global(Value identifier, Value value) {
+    OBJ_STRING *key = vm_allocate_string(AS_OBJ_STRING(identifier));
+
+    if (IS_STRING(value)) {
+        value.object = (OBJECT *)vm_allocate_string(AS_OBJ_STRING(value));
+    }
+
+    hash_table_put(&vm.global_variables, key, value);
+}
+
+int vm_get_global(Value identifier, Value *value) {
+    OBJ_STRING *key = vm_string_intern(AS_OBJ_STRING(identifier));
+
+    return hash_table_get(&vm.global_variables, key ? key : AS_OBJ_STRING(identifier), value);
+}
+
 
 void run(CHUNK *chunk) {
     init_vm(chunk);
@@ -130,11 +186,12 @@ void run(CHUNK *chunk) {
                 return;
 
             case OP_CONSTANT:
-            case OP_CONSTANT_16:     
+            case OP_CONSTANT_16: {
                 int offset = (opcode == OP_CONSTANT ? (*vm.ip++) : ((*vm.ip++) + ((*vm.ip++) << 8))); 
                 Value constant = vm.chunk->constants.values[offset]; 
                 push(constant);
                 break;
+            }   
 
             case OP_PLUS: 
                 if (IS_STRING(vm_stack_peek(1)) && IS_STRING(vm_stack_peek(0))) {
@@ -159,19 +216,40 @@ void run(CHUNK *chunk) {
             case OP_TRUE: push(BOOL_INIT(1)); break;
             case OP_FALSE: push(BOOL_INIT(0)); break;
 
-            case OP_TEST_POP:
-                print_stack();
-                print_value(pop());
-                printf("\n");
+            case OP_PRINT: print_value(pop()); printf("\n"); break;
+            case OP_POP: pop(); break;
+
+            case OP_DEFINE_GLOBAL:
+            case OP_DEFINE_GLOBAL_16: {
+                int offset = (opcode == OP_DEFINE_GLOBAL ? (*vm.ip++) : ((*vm.ip++) + ((*vm.ip++) << 8))); 
+                Value identifier = vm.chunk->constants.values[offset]; 
+                vm_allocate_global(identifier, vm_stack_peek(0));
+                pop();
+                break;
+            }
+            case OP_GET_GLOBAL:
+            case OP_GET_GLOBAL_16: {
+                int offset = (opcode == OP_GET_GLOBAL ? (*vm.ip++) : ((*vm.ip++) + ((*vm.ip++) << 8))); 
+                Value identifier = vm.chunk->constants.values[offset];
+                Value value;
+                if (vm_get_global(identifier, &value) == 0) {
+                    //run time error
+                    printf("TODO, runtime error\n");
+                    break;
+                }
+                push(value);
+                break;
+            }
             default:
                 return;
 
-#undef BINARY
-        }
+        #undef BINARY
+        }   
     }
 
     free_vm();
 }
+
 
 
 

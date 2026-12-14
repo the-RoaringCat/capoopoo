@@ -32,7 +32,12 @@ typedef enum opcode {
     OP_NIL,
     OP_TRUE,
     OP_FALSE,
-    OP_TEST_POP
+    OP_PRINT,
+    OP_POP,
+    OP_DEFINE_GLOBAL,
+    OP_DEFINE_GLOBAL_16,
+    OP_GET_GLOBAL,
+    OP_GET_GLOBAL_16
 } OPCODE;
 
 int add_constant(CHUNK *chunk, Value constant);

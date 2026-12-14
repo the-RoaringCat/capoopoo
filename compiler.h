@@ -35,13 +35,17 @@ typedef struct {
     Precedence precedence;
 } ParseRule;
 int compile(const char *source, CHUNK *chunk);
+void expression_statement();
 void expression();
 void grouping();
+void variable();
 void unary();
 void binary();
 void number();
 void string();
 void literal();
+void declaration();
+void statement();
 void init_parser();
 void emit_bytes(int count, ...);
 
@@ -65,7 +69,7 @@ ParseRule rules[] = {
   [TOKEN_GREATER_EQUAL] = {NULL,     binary, PREC_COMPARISON},
   [TOKEN_LESS]          = {NULL,     binary, PREC_COMPARISON},
   [TOKEN_LESS_EQUAL]    = {NULL,     binary, PREC_COMPARISON},
-  [TOKEN_IDENTIFIER]    = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_IDENTIFIER]    = {variable,     NULL,   PREC_NONE},
   [TOKEN_STRING]        = {string,     NULL,   PREC_NONE},
   [TOKEN_NUMBER]        = {number,   NULL,   PREC_NONE},
   [TOKEN_AND]           = {NULL,     NULL,   PREC_NONE},
@@ -116,26 +120,26 @@ static void parser_advance() {
 
 
 
-static void consume(TokenType type, char *message) {
+TOKEN consume(TokenType type, char *message) {
     if (parser.current_token.type == type) {
         parser_advance();
-        return;
+        return parser.previous_token;
     }
 
     compile_error(message);
+    return parser.previous_token;
 }
 
-static void emit_constant(Value constant) {
+static void emit_constant(Value constant, OPCODE constant_opcode) {
     int index = add_constant(get_current_chunk(), constant);
     uint8_t index_high = (index & 0xFF00) >> 8; //higher 8bit
     uint8_t index_low = index & 0x00FF;         //lower 8bit
 
     if (index_high == 0) {
-        emit_bytes(2, OP_CONSTANT, index_low);
+        emit_bytes(2, constant_opcode, index_low);
         return;
     }
-
-    emit_bytes(3, OP_CONSTANT_16, index_low, index_high);
+    emit_bytes(3, constant_opcode + 1, index_low, index_high);
 }
 
 void init_parser() {
@@ -149,13 +153,15 @@ int compile(const char *source, CHUNK *chunk) {
     init_parser();
     init_scanner(source);
 
+    
     parser_advance();
-    expression();
+    while (parser.current_token.type != TOKEN_EOF) {
+        declaration();
+    }
 
     //this consume is problematic as after consuming EOF, it scan for another token
     //this is resolved in scanner where it would peek for '\0' so it keep returning EOF
     consume(TOKEN_EOF, "expecting an EOF token at the end of file");
-    emit_bytes(1, OP_TEST_POP);
     return 1;
 }
 
@@ -176,6 +182,51 @@ void parse_precedence(Precedence precedence) {
         Operation infix_op = rules[parser.previous_token.type].infix_op;
         infix_op();
     }
+}
+void variable() {
+    emit_constant(STRING_INIT(obj_constant_string_init(parser.previous_token.len, parser.previous_token.start)), OP_GET_GLOBAL);
+}
+void variable_declaration() {
+    TOKEN t = consume(TOKEN_IDENTIFIER, "expecting an identifier after keyword \"var\"");
+    
+
+    if (parser.current_token.type == TOKEN_EQUAL) {
+        parser_advance();
+        expression();
+    } else {
+        emit_bytes(1, (uint8_t)OP_NIL);
+    }
+
+    emit_constant(STRING_INIT(obj_constant_string_init(t.len, t.start))
+                , OP_DEFINE_GLOBAL);
+
+    consume(TOKEN_SEMICOLON, "expecting a semicolon ';' at the end of a variable declaration");
+}
+
+void declaration() {
+    if (parser.current_token.type == TOKEN_VAR) {
+        parser_advance();
+        variable_declaration();
+    } else {
+        statement();
+    }
+}
+
+void statement() {
+    if (parser.current_token.type == TOKEN_PRINT) {
+        parser_advance();
+        expression();
+        consume(TOKEN_SEMICOLON, "expecting a semicolon ';' at the end of a statement");
+        emit_bytes(1, (uint8_t)OP_PRINT);
+    } else {
+        expression_statement();
+    }
+}
+
+void expression_statement() {
+    expression();
+    consume(TOKEN_SEMICOLON, "expecting a semicolon ';' at the end of an expression");
+    emit_bytes(1, (uint8_t)OP_POP);
 }
 
 void expression() {
@@ -203,7 +254,7 @@ void unary() {
 
     switch (operation) {
         case TOKEN_MINUS:
-            emit_constant(NUMBER_INIT(0));  //(-a) = (0 - a)
+            emit_constant(NUMBER_INIT(0), OP_CONSTANT);  //(-a) = (0 - a)
             break;
     }
 
@@ -263,13 +314,13 @@ void binary() {
 
 void string() {
     emit_constant(STRING_INIT(
-        obj_constant_string_init(parser.previous_token.len, parser.previous_token.start)));
+        obj_constant_string_init(parser.previous_token.len, parser.previous_token.start)), OP_CONSTANT);
 }
 
 void number() {    
     double constant = strtod(parser.previous_token.start, NULL);
 
-    emit_constant(NUMBER_INIT(constant));   
+    emit_constant(NUMBER_INIT(constant), OP_CONSTANT);   
 }
 
 void emit_bytes(int count, ...) {

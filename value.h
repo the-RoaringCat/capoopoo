@@ -1,12 +1,15 @@
 #ifndef VALUE_H
 #define VALUE_H
 
+#include <string.h>
 #include <stdlib.h>
 #include "common.h"
+
 
 #define BOOL_INIT(value)    (Value){.type = VAL_BOOL, .boolean = ((value) > 0 ? 1 : 0)}
 #define NIL_INIT            ((Value){.type = VAL_NIL, .number = 0})
 #define NUMBER_INIT(value)  (Value){.type = VAL_NUMBER, .number = (value)}
+#define TOMB_INIT           (Value){.type = VAL_TOMB}
 
 #define STRING_INIT(obj_p)  (Value){.type = VAL_STRING, .object = (obj_p)}
 
@@ -15,8 +18,11 @@
 #define IS_NIL(value)       (value.type == VAL_NIL)
 #define IS_BOOL(value)      (value.type == VAL_BOOL)
 #define IS_STRING(value)    (value.type == VAL_STRING)
+#define IS_TOMB(value)      (value.type == VAL_TOMB)
 
 #define AS_OBJ_STRING(value)    ((OBJ_STRING *)value.object)
+
+#define GET_STRING(obj_string)  (((obj_string)->constant_string == NULL) ? (obj_string)->string : (obj_string)->constant_string)
 
 typedef enum {
     STRING = 0
@@ -29,15 +35,17 @@ typedef struct object {
 typedef struct obj_string {
     OBJECT object;
     int len;
+    uint32_t hash_value;
     const char *constant_string;
     char string[];
 } OBJ_STRING;
 
 typedef enum {
-    VAL_BOOL = 0,
-    VAL_NIL,
+    VAL_NIL = 0,
+    VAL_BOOL,
     VAL_NUMBER,
-    VAL_STRING
+    VAL_STRING,
+    VAL_TOMB
 } ValueType;
 
 typedef struct value {
@@ -93,7 +101,7 @@ void print_value(Value value) {
         printf("nil");
     } else if (IS_STRING(value)) {
         OBJ_STRING *obj_str_p = AS_OBJ_STRING(value);
-        printf("%.*s", obj_str_p->len, (obj_str_p->constant_string ? obj_str_p->constant_string : obj_str_p->string));
+        printf("\"%.*s\"", obj_str_p->len, (obj_str_p->constant_string ? obj_str_p->constant_string : obj_str_p->string));
     }
 }
 
@@ -109,6 +117,9 @@ uint8_t are_values_equal(Value a, Value b) {
 
     if (IS_NUMBER(a))
         return (a.number == b.number) ? 1 : 0;
+
+    if (IS_STRING(a))
+        return (AS_OBJ_STRING(a) == AS_OBJ_STRING(b));
 }
 
 //only nil and boolean.false are false
@@ -119,10 +130,23 @@ uint8_t value_booleaness(Value a) {
     return 1;
 }
 
+uint32_t hash_string(const char *string, int len) {
+    uint32_t hash_value = 2166136261u;
+
+    for (int i = 0; i < len; i++) {
+        hash_value ^= (uint8_t)string[i];
+        hash_value *= 16777619u;
+    }
+
+    return hash_value;
+}
+
 OBJECT *obj_constant_string_init(int len, const char *start) {
+    uint32_t hash_value = hash_string(start, len);
     OBJ_STRING *obj_str_p = (OBJ_STRING *)malloc(sizeof(OBJECT));
     obj_str_p->len = len;
     obj_str_p->constant_string = start;
+    obj_str_p->hash_value = hash_value;
 
     OBJECT *obj_p = (OBJECT *)obj_str_p;
     obj_p->type = STRING;
@@ -147,8 +171,10 @@ OBJECT *obj_string_concatenate(Value a, Value b) {
     
     strncpy(obj_str_new->string + obj_str_a->len, 
         obj_str_b->constant_string == NULL ? obj_str_b->string : obj_str_b->constant_string, 
-        obj_str_b->len);    
+        obj_str_b->len);  
 
+    obj_str_new->hash_value = hash_string(obj_str_new->string, obj_str_new->len);
+        
     OBJECT *obj_new = (OBJECT *)obj_str_new;
     obj_new->type = STRING;
     return obj_new;

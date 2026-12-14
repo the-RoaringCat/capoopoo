@@ -22,8 +22,15 @@ int disassemble_instruction(CHUNK *chunk, int offset) {
         case OP_RETURN:
             printf("OP_RETURN\n");
             return offset + 1;
+
+        case OP_DEFINE_GLOBAL:
         case OP_CONSTANT:
-            printf("OP_CONSTANT");
+        case OP_GET_GLOBAL:
+            switch (opcode) {
+                case OP_DEFINE_GLOBAL: printf("OP_DEFINE_GLOBAL");break;
+                case OP_CONSTANT: printf("OP_CONSTANT");break;
+                case OP_GET_GLOBAL: printf("OP_GET_GLOBAL");break;
+            }
             constant_offset = chunk->bytes[offset + 1];
             constant = chunk->constants.values[constant_offset];
             printf("      [%d]->", constant_offset);
@@ -31,8 +38,14 @@ int disassemble_instruction(CHUNK *chunk, int offset) {
             printf("\n");
             return offset + 2;
 
+        case OP_DEFINE_GLOBAL_16:
         case OP_CONSTANT_16:
-            printf("OP_CONSTANT_16");
+        case OP_GET_GLOBAL_16:
+            switch (opcode) {
+                case OP_DEFINE_GLOBAL_16: printf("OP_DEFINE_GLOBAL_16");break;
+                case OP_CONSTANT_16: printf("OP_CONSTANT_16");break;
+                case OP_GET_GLOBAL_16: printf("OP_GET_GLOBAL_16");break;
+            }
             constant_offset = (chunk->bytes[offset + 2] << 8) + chunk->bytes[offset + 1];
             constant = chunk->constants.values[constant_offset];
             printf("   [%d]->", constant_offset);
@@ -69,10 +82,6 @@ int disassemble_instruction(CHUNK *chunk, int offset) {
             printf("OP_NOT\n");
             return offset + 1;
 
-        case OP_TEST_POP:
-            printf("OP_TEST_POP\n");
-            return offset + 1;
-
         case OP_NIL:
             printf("OP_NIL\n");
             return offset + 1;
@@ -84,6 +93,15 @@ int disassemble_instruction(CHUNK *chunk, int offset) {
         case OP_FALSE:
             printf("OP_FALSE\n");
             return offset + 1;
+
+        case OP_PRINT:
+            printf("OP_PRINT\n");
+            return offset + 1;
+
+        case OP_POP:
+            printf("OP_POP\n");
+            return offset + 1;
+
             
         default:
             printf("UNKNOWN OP\n");
