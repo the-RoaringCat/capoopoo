@@ -15,43 +15,42 @@ int disassemble_instruction(CHUNK *chunk, int offset) {
 
     printf("%04d ", offset);
 
+    static uint16_t addr = 0;
+    
+
     switch (opcode) {
-        int constant_offset;
         Value constant;
 
         case OP_RETURN:
             printf("OP_RETURN\n");
             return offset + 1;
 
+        case OP_ADDR:
+            printf("OP_ADDR         ");
+            addr = chunk->bytes[offset + 1];
+            printf("    addr set to [%d]\n", addr);
+            return offset + 2;
+        
+        case OP_ADDR_16:
+            printf("OP_ADDR_16      ");
+            addr = (chunk->bytes[offset + 2] << 8) + chunk->bytes[offset + 1];
+            printf("    addr set to [%d]\n", addr);
+            return offset + 3;
+
         case OP_DEFINE_GLOBAL:
         case OP_CONSTANT:
         case OP_GET_GLOBAL:
             switch (opcode) {
-                case OP_DEFINE_GLOBAL: printf("OP_DEFINE_GLOBAL");break;
-                case OP_CONSTANT: printf("OP_CONSTANT");break;
-                case OP_GET_GLOBAL: printf("OP_GET_GLOBAL");break;
+                case OP_DEFINE_GLOBAL: printf("OP_DEFINE_GLOBAL"); break;
+                case OP_CONSTANT:      printf("OP_CONSTANT     "); break;
+                case OP_GET_GLOBAL:    printf("OP_GET_GLOBAL   "); break;
             }
-            constant_offset = chunk->bytes[offset + 1];
-            constant = chunk->constants.values[constant_offset];
-            printf("      [%d]->", constant_offset);
+            
+            constant = chunk->constants.values[addr];
+            printf("    [%d]->", addr);
             print_value(constant);
             printf("\n");
-            return offset + 2;
-
-        case OP_DEFINE_GLOBAL_16:
-        case OP_CONSTANT_16:
-        case OP_GET_GLOBAL_16:
-            switch (opcode) {
-                case OP_DEFINE_GLOBAL_16: printf("OP_DEFINE_GLOBAL_16");break;
-                case OP_CONSTANT_16: printf("OP_CONSTANT_16");break;
-                case OP_GET_GLOBAL_16: printf("OP_GET_GLOBAL_16");break;
-            }
-            constant_offset = (chunk->bytes[offset + 2] << 8) + chunk->bytes[offset + 1];
-            constant = chunk->constants.values[constant_offset];
-            printf("   [%d]->", constant_offset);
-            print_value(constant);
-            printf("\n");
-            return offset + 3;
+            return offset + 1;
 
         case OP_PLUS:
             printf("OP_PLUS\n");

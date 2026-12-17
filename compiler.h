@@ -130,16 +130,16 @@ TOKEN consume(TokenType type, char *message) {
     return parser.previous_token;
 }
 
-static void emit_constant(Value constant, OPCODE constant_opcode) {
+static void emit_constant(Value constant, OPCODE opcode) {
     int index = add_constant(get_current_chunk(), constant);
     uint8_t index_high = (index & 0xFF00) >> 8; //higher 8bit
     uint8_t index_low = index & 0x00FF;         //lower 8bit
 
     if (index_high == 0) {
-        emit_bytes(2, constant_opcode, index_low);
+        emit_bytes(3, OP_ADDR, index_low, opcode);
         return;
     }
-    emit_bytes(3, constant_opcode + 1, index_low, index_high);
+    emit_bytes(4, OP_ADDR_16, index_low, index_high, opcode);
 }
 
 void init_parser() {

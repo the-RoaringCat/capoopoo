@@ -20,7 +20,6 @@ typedef struct da_chunk {
 typedef enum opcode {
     OP_RETURN = 0,
     OP_CONSTANT,
-    OP_CONSTANT_16,
     OP_PLUS,
     OP_MINUS,
     OP_MULTIPLY,
@@ -35,9 +34,9 @@ typedef enum opcode {
     OP_PRINT,
     OP_POP,
     OP_DEFINE_GLOBAL,
-    OP_DEFINE_GLOBAL_16,
     OP_GET_GLOBAL,
-    OP_GET_GLOBAL_16
+    OP_ADDR,
+    OP_ADDR_16
 } OPCODE;
 
 int add_constant(CHUNK *chunk, Value constant);

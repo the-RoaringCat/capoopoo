@@ -12,6 +12,7 @@
 typedef struct virtual_machine {
     CHUNK *chunk;
     uint8_t *ip;
+    uint16_t addr;
 
     Value stack[1024];
     Value *stack_top;
@@ -95,9 +96,7 @@ void interpret(const char *source) {
     #if defined(DEBUG_IMPLEMENTATION)
     disassemble_chunk(&chunk);
     #endif //DEBUG_IMPLEMENTATION
-    run(&chunk);
-
-    
+    run(&chunk);  
 }
 
 
@@ -113,7 +112,7 @@ void vm_compare_values() {
 
 
 
-void vm_inverse_value() {
+void vm_logical_inverse_value() {
     vm.stack_top[-1] = BOOL_INIT((1 - value_booleaness(vm_stack_peek(0))));
 }
 
@@ -185,10 +184,13 @@ void run(CHUNK *chunk) {
             case OP_RETURN:
                 return;
 
-            case OP_CONSTANT:
-            case OP_CONSTANT_16: {
-                int offset = (opcode == OP_CONSTANT ? (*vm.ip++) : ((*vm.ip++) + ((*vm.ip++) << 8))); 
-                Value constant = vm.chunk->constants.values[offset]; 
+            case OP_ADDR:
+            case OP_ADDR_16: 
+                vm.addr = (opcode == OP_ADDR) ? (*vm.ip++) : ((*vm.ip++) + ((*vm.ip++) << 8));
+                break;
+
+            case OP_CONSTANT: {
+                Value constant = vm.chunk->constants.values[vm.addr]; 
                 push(constant);
                 break;
             }   
@@ -210,7 +212,7 @@ void run(CHUNK *chunk) {
             case OP_LESS_THAN: BINARY(BOOL_INIT, <); break;
             case OP_GREATER_THAN: BINARY(BOOL_INIT, >); break;
 
-            case OP_NOT: vm_inverse_value(); break;
+            case OP_NOT: vm_logical_inverse_value(); break;
 
             case OP_NIL: push(NIL_INIT); break;
             case OP_TRUE: push(BOOL_INIT(1)); break;
@@ -219,18 +221,14 @@ void run(CHUNK *chunk) {
             case OP_PRINT: print_value(pop()); printf("\n"); break;
             case OP_POP: pop(); break;
 
-            case OP_DEFINE_GLOBAL:
-            case OP_DEFINE_GLOBAL_16: {
-                int offset = (opcode == OP_DEFINE_GLOBAL ? (*vm.ip++) : ((*vm.ip++) + ((*vm.ip++) << 8))); 
-                Value identifier = vm.chunk->constants.values[offset]; 
+            case OP_DEFINE_GLOBAL: {
+                Value identifier = vm.chunk->constants.values[vm.addr]; 
                 vm_allocate_global(identifier, vm_stack_peek(0));
                 pop();
                 break;
             }
-            case OP_GET_GLOBAL:
-            case OP_GET_GLOBAL_16: {
-                int offset = (opcode == OP_GET_GLOBAL ? (*vm.ip++) : ((*vm.ip++) + ((*vm.ip++) << 8))); 
-                Value identifier = vm.chunk->constants.values[offset];
+            case OP_GET_GLOBAL: {
+                Value identifier = vm.chunk->constants.values[vm.addr];
                 Value value;
                 if (vm_get_global(identifier, &value) == 0) {
                     //run time error
