@@ -40,10 +40,12 @@ int disassemble_instruction(CHUNK *chunk, int offset) {
         case OP_DEFINE_GLOBAL:
         case OP_CONSTANT:
         case OP_GET_GLOBAL:
+        case OP_SET_GLOBAL:
             switch (opcode) {
                 case OP_DEFINE_GLOBAL: printf("OP_DEFINE_GLOBAL"); break;
                 case OP_CONSTANT:      printf("OP_CONSTANT     "); break;
                 case OP_GET_GLOBAL:    printf("OP_GET_GLOBAL   "); break;
+                case OP_SET_GLOBAL:    printf("OP_SET_GLOBAL   "); break;
             }
             
             constant = chunk->constants.values[addr];
@@ -103,7 +105,8 @@ int disassemble_instruction(CHUNK *chunk, int offset) {
 
             
         default:
-            printf("UNKNOWN OP\n");
+            printf("UNKNOWN OP      ");
+            printf("-> %d", opcode);
             return offset + 1;
     }
 }

@@ -62,6 +62,9 @@ void init_vm(CHUNK *chunk) {
 }
 
 void free_vm() {
+    #if defined(DEBUG_IMPLEMENTATION)
+    print_stack();
+    #endif
     free_chunk(vm.chunk);
 }
 
@@ -109,8 +112,6 @@ void vm_compare_values() {
     vm.stack_top[-2] = BOOL_INIT(result);
     pop();
 }
-
-
 
 void vm_logical_inverse_value() {
     vm.stack_top[-1] = BOOL_INIT((1 - value_booleaness(vm_stack_peek(0))));
@@ -162,6 +163,8 @@ int vm_get_global(Value identifier, Value *value) {
 }
 
 
+
+
 void run(CHUNK *chunk) {
     init_vm(chunk);
 
@@ -182,7 +185,7 @@ void run(CHUNK *chunk) {
             } while(0)
 
             case OP_RETURN:
-                return;
+                goto done;
 
             case OP_ADDR:
             case OP_ADDR_16: 
@@ -221,10 +224,11 @@ void run(CHUNK *chunk) {
             case OP_PRINT: print_value(pop()); printf("\n"); break;
             case OP_POP: pop(); break;
 
-            case OP_DEFINE_GLOBAL: {
+            case OP_DEFINE_GLOBAL: 
+            case OP_SET_GLOBAL: {
                 Value identifier = vm.chunk->constants.values[vm.addr]; 
                 vm_allocate_global(identifier, vm_stack_peek(0));
-                pop();
+                if (opcode == OP_DEFINE_GLOBAL) pop(); //assignment expression should eval to the value assigned
                 break;
             }
             case OP_GET_GLOBAL: {
@@ -238,13 +242,15 @@ void run(CHUNK *chunk) {
                 push(value);
                 break;
             }
+
             default:
-                return;
+                goto done;
 
         #undef BINARY
         }   
     }
-
+done:
+    printf("finished\n");
     free_vm();
 }
 

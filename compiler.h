@@ -11,6 +11,8 @@
 typedef struct parser {
     TOKEN previous_token;
     TOKEN current_token;
+
+    int previous_instruction_offset;
 } PARSER;
 
 typedef enum {
@@ -27,6 +29,8 @@ typedef enum {
   PREC_PRIMARY
 } Precedence;
 
+
+
 typedef void (*Operation)();
 
 typedef struct {
@@ -41,6 +45,7 @@ void grouping();
 void variable();
 void unary();
 void binary();
+void assignment();
 void number();
 void string();
 void literal();
@@ -48,6 +53,7 @@ void declaration();
 void statement();
 void init_parser();
 void emit_bytes(int count, ...);
+void remove_last_instruction();
 
 ParseRule rules[] = {
   [TOKEN_LEFT_PAREN]    = {grouping, NULL,   PREC_NONE},
@@ -63,7 +69,7 @@ ParseRule rules[] = {
   [TOKEN_STAR]          = {NULL,     binary, PREC_FACTOR},
   [TOKEN_BANG]          = {unary,     NULL,   PREC_NONE},
   [TOKEN_BANG_EQUAL]    = {NULL,     binary, PREC_EQUALITY},
-  [TOKEN_EQUAL]         = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_EQUAL]         = {NULL,     assignment,   PREC_ASSIGNMENT},
   [TOKEN_EQUAL_EQUAL]   = {NULL,     binary, PREC_EQUALITY},
   [TOKEN_GREATER]       = {NULL,     binary, PREC_COMPARISON},
   [TOKEN_GREATER_EQUAL] = {NULL,     binary, PREC_COMPARISON},
@@ -162,6 +168,7 @@ int compile(const char *source, CHUNK *chunk) {
     //this consume is problematic as after consuming EOF, it scan for another token
     //this is resolved in scanner where it would peek for '\0' so it keep returning EOF
     consume(TOKEN_EOF, "expecting an EOF token at the end of file");
+    emit_bytes(1, OP_RETURN);
     return 1;
 }
 
@@ -183,6 +190,24 @@ void parse_precedence(Precedence precedence) {
         infix_op();
     }
 }
+
+void assignment() {
+    if (get_current_chunk()->len == (parser.previous_instruction_offset + 1)) {
+        //reason: OP_GET is at least 3 bytes, if there is a single byte op at the end, it is not 
+        //an lvalue
+        compile_error("expecting lvalue before assignment");
+    }
+    uint8_t prev[4];
+    remove_last_instruction(prev);
+    parse_precedence(PREC_ASSIGNMENT); //right associate
+    int len = strlen(prev);
+    if (len == 3) {
+        emit_bytes(len, prev[0], prev[1], prev[2] + 1);
+        return;
+    }
+    emit_bytes(len, prev[0], prev[1], prev[2], prev[3] + 1);
+}
+
 void variable() {
     emit_constant(STRING_INIT(obj_constant_string_init(parser.previous_token.len, parser.previous_token.start)), OP_GET_GLOBAL);
 }
@@ -197,8 +222,7 @@ void variable_declaration() {
         emit_bytes(1, (uint8_t)OP_NIL);
     }
 
-    emit_constant(STRING_INIT(obj_constant_string_init(t.len, t.start))
-                , OP_DEFINE_GLOBAL);
+    emit_constant(STRING_INIT(obj_constant_string_init(t.len, t.start)), OP_DEFINE_GLOBAL);
 
     consume(TOKEN_SEMICOLON, "expecting a semicolon ';' at the end of a variable declaration");
 }
@@ -218,7 +242,12 @@ void statement() {
         expression();
         consume(TOKEN_SEMICOLON, "expecting a semicolon ';' at the end of a statement");
         emit_bytes(1, (uint8_t)OP_PRINT);
-    } else {
+    }
+    // else if (parser.current_token.type == TOKEN_IDENTIFIER){
+    //     expression();
+    //     consume(TOKEN_SEMICOLON, "expecting a semicolon ';' at the end of an expression");
+    // } 
+    else {
         expression_statement();
     }
 }
@@ -327,11 +356,22 @@ void emit_bytes(int count, ...) {
     va_list bytes;
     va_start(bytes, count);
 
+    parser.previous_instruction_offset = get_current_chunk()->len;
+
     for (int i = 0; i < count; i++) {
         uint8_t byte = va_arg(bytes, int);
         write_chunk(get_current_chunk(), byte); 
     }
     va_end(bytes);
+}
+
+void remove_last_instruction(uint8_t bytes_removed[4]) {
+    CHUNK *chunk = get_current_chunk();
+    int len = chunk->len - parser.previous_instruction_offset;
+    delete_chunk(chunk, len);
+    for (int i = 0; i < 4; i++) {
+        bytes_removed[i] = (i < len) ? chunk->bytes[chunk->len + i] : '\0';
+    }
 }
 
 #endif //COMPILER_IMPLEMENTATION

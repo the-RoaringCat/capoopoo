@@ -41,7 +41,8 @@ void run_file(char *path) {
     char *code = (char *)malloc(sizeof(char) * (len + 1));
     size_t byte_read = fread(code, 1, len, fp);
     code[byte_read] = '\0'; //mark end of file 
-    printf("script: %s\n", code);
+    printf("script:\n%s\n=========\n", code);
+
     interpret(code);  
 }
 

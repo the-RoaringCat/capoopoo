@@ -35,6 +35,7 @@ typedef enum opcode {
     OP_POP,
     OP_DEFINE_GLOBAL,
     OP_GET_GLOBAL,
+    OP_SET_GLOBAL,
     OP_ADDR,
     OP_ADDR_16
 } OPCODE;
@@ -42,6 +43,7 @@ typedef enum opcode {
 int add_constant(CHUNK *chunk, Value constant);
 void init_chunk(CHUNK *chunk);
 void write_chunk(CHUNK *chunk, uint8_t byte);
+void delete_chunk(CHUNK *chunk, int how_many);
 void free_chunk(CHUNK *chunk);
 
 #if defined(CHUNK_IMPLEMENTATION)
@@ -60,6 +62,10 @@ void init_chunk(CHUNK *chunk) {
 
 void write_chunk(CHUNK *chunk, uint8_t byte) {
     da_append(chunk, byte);
+}
+
+void delete_chunk(CHUNK *chunk, int how_many) {
+    chunk->len -= how_many;
 }
 
 void free_chunk(CHUNK *chunk) {
