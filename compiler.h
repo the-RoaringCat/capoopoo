@@ -15,6 +15,17 @@ typedef struct parser {
     int previous_instruction_offset;
 } PARSER;
 
+typedef struct {
+    TOKEN name;
+    uint16_t depth;
+} LOCAL;
+
+typedef struct {
+    LOCAL locals[UINT16_MAX + 1];
+    int depth;
+    int count;
+} COMPILER;
+
 typedef enum {
   PREC_NONE = 0,
   PREC_ASSIGNMENT,  // =
@@ -53,7 +64,7 @@ void declaration();
 void statement();
 void init_parser();
 void emit_bytes(int count, ...);
-void remove_last_instruction();
+int remove_last_instruction();
 
 ParseRule rules[] = {
   [TOKEN_LEFT_PAREN]    = {grouping, NULL,   PREC_NONE},
@@ -99,6 +110,7 @@ ParseRule rules[] = {
 };
 
 PARSER parser;
+COMPILER *current_compiler;
 CHUNK *compiling_chunk;
 
 
@@ -137,7 +149,12 @@ TOKEN consume(TokenType type, char *message) {
 }
 
 static void emit_constant(Value constant, OPCODE opcode) {
-    int index = add_constant(get_current_chunk(), constant);
+    int index;
+    if (opcode == OP_GET_LOCAL) {
+        index = (int)constant.number;
+    } else {
+        index = add_constant(get_current_chunk(), constant);
+    }
     uint8_t index_high = (index & 0xFF00) >> 8; //higher 8bit
     uint8_t index_low = index & 0x00FF;         //lower 8bit
 
@@ -152,11 +169,19 @@ void init_parser() {
     return;
 }
 
+void init_compiler(COMPILER *compiler) {
+    compiler->count = 0;
+    compiler->depth = 0;
+}
+
 int compile(const char *source, CHUNK *chunk) {
     compiling_chunk = chunk;
+    COMPILER compiler;
+    current_compiler = &compiler;
 
     init_chunk(get_current_chunk());
     init_parser();
+    init_compiler(current_compiler);
     init_scanner(source);
 
     
@@ -171,8 +196,6 @@ int compile(const char *source, CHUNK *chunk) {
     emit_bytes(1, OP_RETURN);
     return 1;
 }
-
-
 
 void parse_precedence(Precedence precedence) {
     parser_advance();
@@ -191,6 +214,18 @@ void parse_precedence(Precedence precedence) {
     }
 }
 
+
+int remove_last_instruction(uint8_t bytes_removed[4]) {
+    CHUNK *chunk = get_current_chunk();
+    int len = chunk->len - parser.previous_instruction_offset;
+    delete_chunk(chunk, len);
+    for (int i = 0; i < 4; i++) {
+        bytes_removed[i] = (i < len) ? chunk->bytes[chunk->len + i] : '\0';
+    }
+    return len;
+}
+
+
 void assignment() {
     if (get_current_chunk()->len == (parser.previous_instruction_offset + 1)) {
         //reason: OP_GET is at least 3 bytes, if there is a single byte op at the end, it is not 
@@ -198,9 +233,10 @@ void assignment() {
         compile_error("expecting lvalue before assignment");
     }
     uint8_t prev[4];
-    remove_last_instruction(prev);
+    int len = remove_last_instruction(prev);
+
     parse_precedence(PREC_ASSIGNMENT); //right associate
-    int len = strlen(prev);
+
     if (len == 3) {
         emit_bytes(len, prev[0], prev[1], prev[2] + 1);
         return;
@@ -208,9 +244,29 @@ void assignment() {
     emit_bytes(len, prev[0], prev[1], prev[2], prev[3] + 1);
 }
 
-void variable() {
-    emit_constant(STRING_INIT(obj_constant_string_init(parser.previous_token.len, parser.previous_token.start)), OP_GET_GLOBAL);
+int find_local(TOKEN name) {
+    for (int i = current_compiler->count - 1; i >= 0; i--) {
+        LOCAL local = current_compiler->locals[i];
+
+        if (local.name.len == name.len && memcmp(local.name.start, name.start, name.len) == 0)
+            return i;
+
+    }
+
+    return -1; //not in locals then must be global
 }
+
+void variable() {
+    int local_index = find_local(parser.previous_token);
+
+    if (current_compiler->depth == 0 || local_index == -1) {
+        emit_constant(STRING_INIT(obj_constant_string_init(parser.previous_token.len, parser.previous_token.start)), OP_GET_GLOBAL);
+        return;
+    }
+
+    emit_constant(NUMBER_INIT(local_index), OP_GET_LOCAL);
+}
+
 void variable_declaration() {
     TOKEN t = consume(TOKEN_IDENTIFIER, "expecting an identifier after keyword \"var\"");
     
@@ -222,16 +278,47 @@ void variable_declaration() {
         emit_bytes(1, (uint8_t)OP_NIL);
     }
 
-    emit_constant(STRING_INIT(obj_constant_string_init(t.len, t.start)), OP_DEFINE_GLOBAL);
+    if (current_compiler->depth == 0) {
+        //only global requires look up, locals are already on the stack, done by above lines
+        emit_constant(STRING_INIT(obj_constant_string_init(t.len, t.start)), OP_DEFINE_GLOBAL);
+    } else {
+        LOCAL *new_local = &current_compiler->locals[current_compiler->count++];
+        new_local->name = t;
+        new_local->depth = current_compiler->depth;
+    }
 
     consume(TOKEN_SEMICOLON, "expecting a semicolon ';' at the end of a variable declaration");
+}
+
+void begin_scope() {
+    current_compiler->depth++;
+}
+
+void end_scope() {
+    current_compiler->depth--;
+    while (current_compiler->count > 0 && current_compiler->locals[current_compiler->count - 1].depth > current_compiler->depth) {
+        emit_bytes(1, OP_POP);
+        current_compiler->count--;
+    }
+}
+
+void block() {
+    begin_scope();
+    while (parser.current_token.type != TOKEN_RIGHT_BRACE && parser.current_token.type != TOKEN_EOF) {
+        declaration();
+    }
+    end_scope();
+    consume(TOKEN_RIGHT_BRACE, "expecting an ending right brace '}' at the end of a block");
 }
 
 void declaration() {
     if (parser.current_token.type == TOKEN_VAR) {
         parser_advance();
         variable_declaration();
-    } else {
+    } else if (parser.current_token.type == TOKEN_LEFT_BRACE) {
+        parser_advance();
+        block();
+    }else {
         statement();
     }
 }
@@ -365,14 +452,7 @@ void emit_bytes(int count, ...) {
     va_end(bytes);
 }
 
-void remove_last_instruction(uint8_t bytes_removed[4]) {
-    CHUNK *chunk = get_current_chunk();
-    int len = chunk->len - parser.previous_instruction_offset;
-    delete_chunk(chunk, len);
-    for (int i = 0; i < 4; i++) {
-        bytes_removed[i] = (i < len) ? chunk->bytes[chunk->len + i] : '\0';
-    }
-}
+
 
 #endif //COMPILER_IMPLEMENTATION
 

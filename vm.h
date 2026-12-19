@@ -243,6 +243,12 @@ void run(CHUNK *chunk) {
                 break;
             }
 
+            case OP_GET_LOCAL: 
+                push(vm.stack[vm.addr]);
+                break;
+            case OP_SET_LOCAL:
+                vm.stack[vm.addr] = vm_stack_peek(0);
+                break;
             default:
                 goto done;
 

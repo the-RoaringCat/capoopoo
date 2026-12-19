@@ -53,6 +53,16 @@ int disassemble_instruction(CHUNK *chunk, int offset) {
             print_value(constant);
             printf("\n");
             return offset + 1;
+        
+        case OP_GET_LOCAL:
+        case OP_SET_LOCAL:
+            switch (opcode) {
+                case OP_GET_LOCAL:    printf("OP_GET_LOCAL    "); break;
+                case OP_SET_LOCAL:    printf("OP_SET_LOCAL    "); break;
+            }
+            printf("    [%d] on the stack\n", addr);
+            return offset + 1;
+            
 
         case OP_PLUS:
             printf("OP_PLUS\n");
