@@ -39,7 +39,9 @@ typedef enum opcode {
     OP_GET_LOCAL,
     OP_SET_LOCAL,
     OP_ADDR,
-    OP_ADDR_16
+    OP_ADDR_16,
+    OP_JUMP,
+    OP_JUMP_FALSE
 } OPCODE;
 
 int add_constant(CHUNK *chunk, Value constant);

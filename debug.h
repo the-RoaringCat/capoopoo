@@ -30,9 +30,15 @@ int disassemble_instruction(CHUNK *chunk, int offset) {
             addr = chunk->bytes[offset + 1];
             printf("    addr set to [%d]\n", addr);
             return offset + 2;
-        
+
+        case OP_JUMP:
+        case OP_JUMP_FALSE:
         case OP_ADDR_16:
-            printf("OP_ADDR_16      ");
+            switch (opcode) {
+                case OP_JUMP:       printf("OP_JUMP         "); break;
+                case OP_JUMP_FALSE: printf("OP_JUMP_FALSE   "); break;
+                case OP_ADDR_16:    printf("OP_ADDR_16      "); break;
+            }
             addr = (chunk->bytes[offset + 2] << 8) + chunk->bytes[offset + 1];
             printf("    addr set to [%d]\n", addr);
             return offset + 3;
@@ -116,7 +122,7 @@ int disassemble_instruction(CHUNK *chunk, int offset) {
             
         default:
             printf("UNKNOWN OP      ");
-            printf("-> %d", opcode);
+            printf("    -> %d\n", opcode);
             return offset + 1;
     }
 }

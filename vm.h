@@ -192,6 +192,14 @@ void run(CHUNK *chunk) {
                 vm.addr = (opcode == OP_ADDR) ? (*vm.ip++) : ((*vm.ip++) + ((*vm.ip++) << 8));
                 break;
 
+            case OP_JUMP: vm.addr = ((*vm.ip++) + ((*vm.ip++) << 8)); vm.ip += vm.addr; break;
+            case OP_JUMP_FALSE:
+                vm.addr = ((*vm.ip++) + ((*vm.ip++) << 8));
+                if (value_booleaness(vm_stack_peek(0)) == 0) {
+                    vm.ip += vm.addr;
+                }
+                break;
+
             case OP_CONSTANT: {
                 Value constant = vm.chunk->constants.values[vm.addr]; 
                 push(constant);

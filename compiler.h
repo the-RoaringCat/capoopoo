@@ -13,6 +13,7 @@ typedef struct parser {
     TOKEN current_token;
 
     int previous_instruction_offset;
+    int previous_instruction_len;
 } PARSER;
 
 typedef struct {
@@ -315,12 +316,61 @@ void declaration() {
     if (parser.current_token.type == TOKEN_VAR) {
         parser_advance();
         variable_declaration();
-    } else if (parser.current_token.type == TOKEN_LEFT_BRACE) {
-        parser_advance();
-        block();
-    }else {
+    } else {
         statement();
     }
+}
+
+void set_jump_distance_to_current(int jump_instruction_offset, int is_skipping_last) {
+    int distance = parser.previous_instruction_offset - (jump_instruction_offset + 3); //+1 since ip point at NEXT instruction
+
+    if (is_skipping_last) distance += parser.previous_instruction_len;
+
+    if (distance > UINT16_MAX) {
+        compile_error("jump distance too large");
+        return;
+    }
+
+    uint8_t low_distance = distance & 0x00FF;
+    uint8_t high_distance = (distance >> 8) & 0xFF;
+
+    get_current_chunk()->bytes[jump_instruction_offset + 1] = low_distance;
+    get_current_chunk()->bytes[jump_instruction_offset + 2] = high_distance;
+
+}
+
+void if_statement() {
+    //*********************//
+    //     if condition    //    
+    //*********************//
+    consume(TOKEN_LEFT_PAREN, "expecting a left parenthesis '(' after if");
+    expression(); //condition
+    consume(TOKEN_RIGHT_PAREN, "expecting a right parenthese ')' after a condition");
+
+    emit_bytes(4, OP_JUMP_FALSE, 0, 0, OP_POP); //offset not yet computed
+    int then_skip_jump_offset = parser.previous_instruction_offset;
+    
+    
+    //*********************//
+    //    then block      //    
+    //*********************//
+    statement();
+    emit_bytes(3, OP_JUMP, 0, 0);
+    int then_finish_jump_offset = parser.previous_instruction_offset;
+    emit_bytes(1, OP_POP);
+    
+    set_jump_distance_to_current(then_skip_jump_offset, 0); //at the second OP_POP
+
+    //*********************//
+    //     else block      //    
+    //*********************//
+
+    if (parser.current_token.type == TOKEN_ELSE) {
+        parser_advance();
+        statement();
+    }
+
+    set_jump_distance_to_current(then_finish_jump_offset, 1); //after second OP_POP when no else OR after else
 }
 
 void statement() {
@@ -329,12 +379,13 @@ void statement() {
         expression();
         consume(TOKEN_SEMICOLON, "expecting a semicolon ';' at the end of a statement");
         emit_bytes(1, (uint8_t)OP_PRINT);
-    }
-    // else if (parser.current_token.type == TOKEN_IDENTIFIER){
-    //     expression();
-    //     consume(TOKEN_SEMICOLON, "expecting a semicolon ';' at the end of an expression");
-    // } 
-    else {
+    } else if (parser.current_token.type == TOKEN_IF) {
+        parser_advance();
+        if_statement();
+    } else if (parser.current_token.type == TOKEN_LEFT_BRACE) {
+        parser_advance();
+        block();
+    } else {
         expression_statement();
     }
 }
@@ -444,6 +495,7 @@ void emit_bytes(int count, ...) {
     va_start(bytes, count);
 
     parser.previous_instruction_offset = get_current_chunk()->len;
+    parser.previous_instruction_len = count;
 
     for (int i = 0; i < count; i++) {
         uint8_t byte = va_arg(bytes, int);
