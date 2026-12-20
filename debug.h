@@ -33,10 +33,12 @@ int disassemble_instruction(CHUNK *chunk, int offset) {
 
         case OP_JUMP:
         case OP_JUMP_FALSE:
+        case OP_JUMP_BACK:
         case OP_ADDR_16:
             switch (opcode) {
                 case OP_JUMP:       printf("OP_JUMP         "); break;
                 case OP_JUMP_FALSE: printf("OP_JUMP_FALSE   "); break;
+                case OP_JUMP_BACK:  printf("OP_JUMP_BACK    "); break;
                 case OP_ADDR_16:    printf("OP_ADDR_16      "); break;
             }
             addr = (chunk->bytes[offset + 2] << 8) + chunk->bytes[offset + 1];

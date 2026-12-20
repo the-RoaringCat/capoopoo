@@ -321,6 +321,15 @@ void declaration() {
     }
 }
 
+void set_jump_distance_backward(int jump_instruction_offset, int target_offset) {
+    int distance = jump_instruction_offset + 3 - target_offset;
+    uint8_t low_distance = distance & 0x00FF;
+    uint8_t high_distance = (distance >> 8) & 0xFF;
+
+    get_current_chunk()->bytes[jump_instruction_offset + 1] = low_distance;
+    get_current_chunk()->bytes[jump_instruction_offset + 2] = high_distance;
+}
+
 void set_jump_distance_to_current(int jump_instruction_offset, int is_skipping_last) {
     int distance = parser.previous_instruction_offset - (jump_instruction_offset + 3); //+1 since ip point at NEXT instruction
 
@@ -357,8 +366,8 @@ void if_statement() {
     statement();
     emit_bytes(3, OP_JUMP, 0, 0);
     int then_finish_jump_offset = parser.previous_instruction_offset;
-    emit_bytes(1, OP_POP);
     
+    emit_bytes(1, OP_POP);
     set_jump_distance_to_current(then_skip_jump_offset, 0); //at the second OP_POP
 
     //*********************//
@@ -373,6 +382,28 @@ void if_statement() {
     set_jump_distance_to_current(then_finish_jump_offset, 1); //after second OP_POP when no else OR after else
 }
 
+void while_statement() {
+    int start_offset = get_current_chunk()->len;
+    
+    consume(TOKEN_LEFT_PAREN, "expecting a left parenthesis '(' after if");
+    expression(); //condition
+    consume(TOKEN_RIGHT_PAREN, "expecting a right parenthese ')' after a condition");
+
+    emit_bytes(4, OP_JUMP_FALSE, 0, 0, OP_POP); //offset not yet computed
+    int body_skip_jump_offset = parser.previous_instruction_offset;
+
+    //*********************//
+    //        body         //    
+    //*********************//
+    statement();
+    emit_bytes(3, OP_JUMP_BACK, 0, 0);
+    int body_loop_jump_offset = parser.previous_instruction_offset;
+    set_jump_distance_backward(body_loop_jump_offset, start_offset);
+
+    emit_bytes(1, OP_POP);
+    set_jump_distance_to_current(body_skip_jump_offset, 0); 
+}
+
 void statement() {
     if (parser.current_token.type == TOKEN_PRINT) {
         parser_advance();
@@ -385,6 +416,9 @@ void statement() {
     } else if (parser.current_token.type == TOKEN_LEFT_BRACE) {
         parser_advance();
         block();
+    } else if (parser.current_token.type == TOKEN_WHILE) {
+        parser_advance();
+        while_statement();
     } else {
         expression_statement();
     }

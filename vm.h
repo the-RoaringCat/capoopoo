@@ -193,6 +193,7 @@ void run(CHUNK *chunk) {
                 break;
 
             case OP_JUMP: vm.addr = ((*vm.ip++) + ((*vm.ip++) << 8)); vm.ip += vm.addr; break;
+            case OP_JUMP_BACK: vm.addr = ((*vm.ip++) + ((*vm.ip++) << 8)); vm.ip -= vm.addr; break;
             case OP_JUMP_FALSE:
                 vm.addr = ((*vm.ip++) + ((*vm.ip++) << 8));
                 if (value_booleaness(vm_stack_peek(0)) == 0) {
