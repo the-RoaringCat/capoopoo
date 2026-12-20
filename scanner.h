@@ -50,6 +50,8 @@ TOKEN make_string_token();
 TOKEN make_identifier_token();
 TOKEN make_error_token(const char *message);
 TOKEN scan_a_token();
+void scanner_print_a_line();
+void print_token();
 
 
 #if defined(SCANNER_IMPLEMENTATION)
@@ -141,7 +143,24 @@ TOKEN scan_a_token() {
     return make_error_token("undefined symbol");
 }
 
+void print_token(TOKEN t) {
+    printf("%.*s ", t.len, t.start);
+}
 
+void scanner_print_a_line() {
+    SCANNER scanner_dup = scanner; //make a copy
+
+    while (1) {
+        TOKEN t = scan_a_token();
+
+        if (t.line > scanner_dup.line || t.type == TOKEN_ERROR || t.type == TOKEN_EOF) {
+            scanner = scanner_dup;
+            break;
+        }
+
+        print_token(t);
+    }
+}
 void skip_whitespace() {
     while (1) {
         char c = peek(0);

@@ -12,6 +12,8 @@ typedef struct parser {
     TOKEN previous_token;
     TOKEN current_token;
 
+    int is_error;
+    int is_panic;
     int previous_instruction_offset;
     int previous_instruction_len;
 } PARSER;
@@ -131,7 +133,17 @@ static CHUNK *get_current_chunk() {
 }
 
 static void compile_error(const char *message) {
-    printf("At line %d: error: %s\n", parser.current_token.line, message);
+    if (parser.is_panic) {
+        return;
+    }
+    parser.is_error = 1;
+    parser.is_panic = 1;
+    printf("At line %d: \x1b[31merror:\x1b[0m %s\n", parser.current_token.line, message);
+    printf(" |  ");
+    print_token(parser.current_token);
+    scanner_print_a_line();
+    printf("\n");
+    printf(" |  \n");
 }
 
 static void parser_advance() {
@@ -139,6 +151,7 @@ static void parser_advance() {
 
     while (1) {
         parser.current_token = scan_a_token();
+       
         if (parser.current_token.type != TOKEN_ERROR)
             break;
         
@@ -176,7 +189,8 @@ static void emit_constant(Value constant, OPCODE opcode) {
 }
 
 void init_parser() {
-    return;
+    parser.is_error = 0;
+    parser.is_panic = 0;
 }
 
 void init_compiler(COMPILER *compiler) {
@@ -205,6 +219,9 @@ int compile(const char *source, CHUNK *chunk) {
     //this is resolved in scanner where it would peek for '\0' so it keep returning EOF
     consume(TOKEN_EOF, "expecting an EOF token at the end of file");
     emit_bytes(1, OP_RETURN);
+
+    if (parser.is_error)
+        return -1;
     return 1;
 }
 
@@ -322,6 +339,28 @@ void block() {
     consume(TOKEN_RIGHT_BRACE, "expecting an ending right brace '}' at the end of a block");
 }
 
+void sync() {
+    parser.is_panic = 0;
+
+    while (parser.current_token.type != TOKEN_EOF) {
+        if (parser.previous_token.type == TOKEN_SEMICOLON) return;
+
+        switch (parser.current_token.type) {
+            case TOKEN_VAR:
+            case TOKEN_WHILE:
+            case TOKEN_FUN:
+            case TOKEN_FOR:
+            case TOKEN_IF:
+            case TOKEN_RETURN:
+            case TOKEN_PRINT:
+            case TOKEN_LEFT_BRACE:
+                return;
+        }
+
+        parser_advance();
+    }
+}
+
 void declaration() {
     if (parser.current_token.type == TOKEN_VAR) {
         parser_advance();
@@ -329,6 +368,9 @@ void declaration() {
     } else {
         statement();
     }
+
+    if (parser.is_panic) 
+        sync();
 }
 
 void set_jump_distance_backward(int jump_instruction_offset, int target_offset) {
