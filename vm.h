@@ -45,7 +45,12 @@ static void print_stack() {
         print_value(*ptr);
         printf(",");
     }
-    printf("]\n");
+    printf("]");
+    if (vm.stack_top == vm.stack) {
+        printf("->empty stack\n");
+    } else {
+        printf ("\n");
+    }
 }       
 #endif //DEBUG_IMPLEMENTATION
 

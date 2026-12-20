@@ -25,7 +25,7 @@ typedef enum token_type {
     // Literals.
     TOKEN_IDENTIFIER, TOKEN_STRING, TOKEN_NUMBER,
     // Keywords.
-    TOKEN_AND, TOKEN_CLASS, TOKEN_ELSE, TOKEN_FALSE,
+    TOKEN_AND, TOKEN_CLASS, TOKEN_CONTINUE, TOKEN_ELSE, TOKEN_FALSE,
     TOKEN_FOR, TOKEN_FUN, TOKEN_IF, TOKEN_NIL, TOKEN_OR,
     TOKEN_PRINT, TOKEN_RETURN, TOKEN_SUPER, TOKEN_THIS,
     TOKEN_TRUE, TOKEN_VAR, TOKEN_WHILE,
@@ -201,6 +201,8 @@ TOKEN make_string_token() {
 #define KEYWORDS(KEYWORD_GROUP, KEYWORD) \
     KEYWORD_GROUP('a')                   \
     KEYWORD("and", TOKEN_AND)            \
+    KEYWORD_GROUP('c')                   \
+    KEYWORD("continue", TOKEN_CONTINUE)  \
     KEYWORD_GROUP('e')                   \
     KEYWORD("else", TOKEN_ELSE)          \
     KEYWORD_GROUP('f')                   \
@@ -236,7 +238,7 @@ TOKEN make_identifier_token() {
     }
 
     TOKEN t = make_token(TOKEN_IDENTIFIER);
-    const int max_len = 6;
+    const int max_len = 10;
     if (t.len < 2 || t.len > max_len)
         return t; 
 
@@ -254,7 +256,11 @@ TOKEN make_identifier_token() {
                 (keyword_len <= 2 || keyword[2] == t.start[2]) &&\
                 (keyword_len <= 3 || keyword[3] == t.start[3]) &&\
                 (keyword_len <= 4 || keyword[4] == t.start[4]) &&\
-                (keyword_len <= 5 || keyword[5] == t.start[5])) {\
+                (keyword_len <= 5 || keyword[5] == t.start[5]) &&\
+                (keyword_len <= 6 || keyword[6] == t.start[6]) &&\
+                (keyword_len <= 7 || keyword[7] == t.start[7]) &&\
+                (keyword_len <= 8 || keyword[8] == t.start[8]) &&\
+                (keyword_len <= 9 || keyword[9] == t.start[9])) {\
                 t.type = token_type;\
                 return t;\
             }\

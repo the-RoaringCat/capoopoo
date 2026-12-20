@@ -22,9 +22,17 @@ typedef struct {
 } LOCAL;
 
 typedef struct {
+    int start_depth;
+    int update_offset;
+} LOOP;
+
+typedef struct {
     LOCAL locals[UINT16_MAX + 1];
     int depth;
     int count;
+
+    LOOP loops[UINT16_MAX + 1];
+    int loop_count;
 } COMPILER;
 
 typedef enum {
@@ -92,6 +100,7 @@ ParseRule rules[] = {
   [TOKEN_NUMBER]        = {number,   NULL,   PREC_NONE},
   [TOKEN_AND]           = {NULL,     NULL,   PREC_NONE},
   [TOKEN_CLASS]         = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_CONTINUE]      = {NULL,     NULL,   PREC_NONE},
   [TOKEN_ELSE]          = {NULL,     NULL,   PREC_NONE},
   [TOKEN_FALSE]         = {literal,     NULL,   PREC_NONE},
   [TOKEN_FOR]           = {NULL,     NULL,   PREC_NONE},
@@ -173,6 +182,7 @@ void init_parser() {
 void init_compiler(COMPILER *compiler) {
     compiler->count = 0;
     compiler->depth = 0;
+    compiler->loop_count = 0;
 }
 
 int compile(const char *source, CHUNK *chunk) {
@@ -382,8 +392,22 @@ void if_statement() {
     set_jump_distance_to_current(then_finish_jump_offset, 1); //after second OP_POP when no else OR after else
 }
 
+void begin_loop(){
+    current_compiler->loops[current_compiler->loop_count++].start_depth = current_compiler->depth;
+}
+
+void set_loop(int update_offset) {
+    current_compiler->loops[current_compiler->loop_count - 1].update_offset = update_offset;
+}
+
+void end_loop() {
+    current_compiler->loop_count--;
+}
+
 void while_statement() {
+    begin_loop();
     int start_offset = get_current_chunk()->len;
+    set_loop(start_offset);
     
     consume(TOKEN_LEFT_PAREN, "expecting a left parenthesis '(' after while");
     expression(); //condition
@@ -402,10 +426,12 @@ void while_statement() {
     
     emit_bytes(1, OP_POP);
     set_jump_distance_to_current(body_skip_jump_offset, 0); 
+    end_loop();
 }
 
 void for_statement() {
     begin_scope();
+    begin_loop();
     consume(TOKEN_LEFT_PAREN, "expecting a left parenthesis '(' after for");
     //*********************//
     //        init         //    
@@ -435,6 +461,7 @@ void for_statement() {
     //      update         //    
     //*********************//
     int update_offset = get_current_chunk()->len;
+    set_loop(update_offset);
     if (parser.current_token.type != TOKEN_RIGHT_PAREN) {
         expression();
         emit_bytes(1, OP_POP);
@@ -456,8 +483,29 @@ void for_statement() {
     set_jump_distance_backward(body_finish_jump_offset, update_offset);
     emit_bytes(1, OP_POP);
     set_jump_distance_to_current(body_skip_jump_offset, 0);
-
+    end_loop();
     end_scope();
+}
+
+void continue_statement() {
+    if (current_compiler->loop_count == 0) {
+        compile_error("continue should only be used in a loop");
+        return;
+    }
+    int current_depth = current_compiler->depth;
+    int current_local_count = current_compiler->count;
+    for (int i = current_depth; i > current_compiler->loops[current_compiler->loop_count - 1].start_depth; i--) {
+        end_scope();
+    }
+
+    //restore so that end of a block could call end_scope as if there is no continue
+    current_compiler->depth = current_depth; 
+    current_compiler->count = current_local_count;
+
+    emit_bytes(3, OP_JUMP_BACK, 0, 0);
+    int jump_instruction_offset = parser.previous_instruction_offset;
+    set_jump_distance_backward(jump_instruction_offset, current_compiler->loops[current_compiler->loop_count - 1].update_offset);
+    consume(TOKEN_SEMICOLON, "expecting a semicolon after a continue statement");
 }
 
 void statement() {
@@ -478,7 +526,10 @@ void statement() {
     } else if (parser.current_token.type == TOKEN_FOR) {
         parser_advance();
         for_statement();
-    } else {
+    } else if (parser.current_token.type == TOKEN_CONTINUE) {
+        parser_advance();
+        continue_statement();
+    }else {
         expression_statement();
     }
 }
