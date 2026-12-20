@@ -385,13 +385,13 @@ void if_statement() {
 void while_statement() {
     int start_offset = get_current_chunk()->len;
     
-    consume(TOKEN_LEFT_PAREN, "expecting a left parenthesis '(' after if");
+    consume(TOKEN_LEFT_PAREN, "expecting a left parenthesis '(' after while");
     expression(); //condition
     consume(TOKEN_RIGHT_PAREN, "expecting a right parenthese ')' after a condition");
-
+    
     emit_bytes(4, OP_JUMP_FALSE, 0, 0, OP_POP); //offset not yet computed
     int body_skip_jump_offset = parser.previous_instruction_offset;
-
+    
     //*********************//
     //        body         //    
     //*********************//
@@ -399,9 +399,65 @@ void while_statement() {
     emit_bytes(3, OP_JUMP_BACK, 0, 0);
     int body_loop_jump_offset = parser.previous_instruction_offset;
     set_jump_distance_backward(body_loop_jump_offset, start_offset);
-
+    
     emit_bytes(1, OP_POP);
     set_jump_distance_to_current(body_skip_jump_offset, 0); 
+}
+
+void for_statement() {
+    begin_scope();
+    consume(TOKEN_LEFT_PAREN, "expecting a left parenthesis '(' after for");
+    //*********************//
+    //        init         //    
+    //*********************//
+    if (parser.current_token.type != TOKEN_SEMICOLON) {
+        declaration();
+    } else {
+        expression_statement();
+    }
+    
+    //*********************//
+    //      condition      //    
+    //*********************//
+    int condition_offset = get_current_chunk()->len;
+    if (parser.current_token.type != TOKEN_SEMICOLON) {
+        expression();
+    } else {
+        emit_bytes(1, OP_TRUE);
+    }
+    consume(TOKEN_SEMICOLON, "expecting a semicolon ';' after condition");
+    emit_bytes(4, OP_JUMP_FALSE, 0, 0, OP_POP);
+    int body_skip_jump_offset = parser.previous_instruction_offset;
+    emit_bytes(3, OP_JUMP, 0, 0);
+    int body_enter_jump_offset = parser.previous_instruction_offset;
+
+    //*********************//
+    //      update         //    
+    //*********************//
+    int update_offset = get_current_chunk()->len;
+    if (parser.current_token.type != TOKEN_RIGHT_PAREN) {
+        expression();
+        emit_bytes(1, OP_POP);
+    }
+    emit_bytes(3, OP_JUMP_BACK, 0, 0);
+    int body_loop_jump_offset = parser.previous_instruction_offset;
+    set_jump_distance_backward(body_loop_jump_offset, condition_offset);
+
+    consume(TOKEN_RIGHT_PAREN, "expecting a right parenthese ')' after for clauses");
+
+    //*********************//
+    //        body         //    
+    //*********************//
+    set_jump_distance_to_current(body_enter_jump_offset, 1);
+
+    statement();
+    emit_bytes(3, OP_JUMP_BACK, 0, 0);
+    int body_finish_jump_offset = parser.previous_instruction_offset;
+    set_jump_distance_backward(body_finish_jump_offset, update_offset);
+    emit_bytes(1, OP_POP);
+    set_jump_distance_to_current(body_skip_jump_offset, 0);
+
+    end_scope();
 }
 
 void statement() {
@@ -419,6 +475,9 @@ void statement() {
     } else if (parser.current_token.type == TOKEN_WHILE) {
         parser_advance();
         while_statement();
+    } else if (parser.current_token.type == TOKEN_FOR) {
+        parser_advance();
+        for_statement();
     } else {
         expression_statement();
     }
