@@ -78,6 +78,8 @@ void literal();
 void declaration();
 void statement();
 void init_parser();
+void or();
+void and();
 void call();
 void emit_bytes(int count, ...);
 int remove_last_instruction();
@@ -105,7 +107,7 @@ ParseRule rules[] = {
   [TOKEN_IDENTIFIER]    = {variable,     NULL,   PREC_NONE},
   [TOKEN_STRING]        = {string,     NULL,   PREC_NONE},
   [TOKEN_NUMBER]        = {number,   NULL,   PREC_NONE},
-  [TOKEN_AND]           = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_AND]           = {NULL,     and,   PREC_AND},
   [TOKEN_CLASS]         = {NULL,     NULL,   PREC_NONE},
   [TOKEN_CONTINUE]      = {NULL,     NULL,   PREC_NONE},
   [TOKEN_ELSE]          = {NULL,     NULL,   PREC_NONE},
@@ -114,7 +116,7 @@ ParseRule rules[] = {
   [TOKEN_FUN]           = {NULL,     NULL,   PREC_NONE},
   [TOKEN_IF]            = {NULL,     NULL,   PREC_NONE},
   [TOKEN_NIL]           = {literal,     NULL,   PREC_NONE},
-  [TOKEN_OR]            = {NULL,     NULL,   PREC_NONE},
+  [TOKEN_OR]            = {NULL,     or,   PREC_OR},
   [TOKEN_PRINT]         = {NULL,     NULL,   PREC_NONE},
   [TOKEN_RETURN]        = {NULL,     NULL,   PREC_NONE},
   [TOKEN_SUPER]         = {NULL,     NULL,   PREC_NONE},
@@ -676,6 +678,29 @@ void continue_statement() {
     int jump_instruction_offset = parser.previous_instruction_offset;
     set_jump_distance_backward(jump_instruction_offset, current_compiler->loops[current_compiler->loop_count - 1].update_offset);
     consume(TOKEN_SEMICOLON, "expecting a semicolon after a continue statement");
+}
+
+void and() {
+    emit_bytes(3, OP_JUMP_FALSE, 0, 0); //short circuit
+    int jump_false_offset = parser.previous_instruction_offset;
+    emit_bytes(1, OP_POP);
+    parse_precedence(PREC_AND + 1);
+    set_jump_distance_to_current(jump_false_offset, 1);
+    emit_bytes(1, OP_BOOLEAN);
+}
+
+void or() {
+    emit_bytes(3, OP_JUMP_FALSE, 0, 0); //goto eval the second
+    int jump_false_offset = parser.previous_instruction_offset;
+    emit_bytes(3, OP_JUMP, 0, 0); //short circuit
+    int jump_offset = parser.previous_instruction_offset;
+    emit_bytes(1, OP_POP);
+    set_jump_distance_to_current(jump_false_offset, 0);
+    
+    parse_precedence(PREC_OR + 1);
+
+    set_jump_distance_to_current(jump_offset, 1);
+    emit_bytes(1, OP_BOOLEAN);
 }
 
 void statement() {

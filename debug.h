@@ -133,6 +133,10 @@ int disassemble_instruction(CHUNK *chunk, int offset) {
             printf("OP_EXIT\n");
             return offset + 1;
 
+        case OP_BOOLEAN:
+            printf("OP_BOOLEAN\n");
+            return offset + 1;
+
             
         default:
             printf("UNKNOWN OP      ");

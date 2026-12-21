@@ -157,6 +157,7 @@ void vm_logical_inverse_value() {
     vm.stack_top[-1] = BOOL_INIT((1 - value_booleaness(vm_stack_peek(0))));
 }
 
+
 OBJ_STRING *vm_string_intern(OBJ_STRING *string) {
     if (vm.string_pool.count == 0)
         return NULL;
@@ -304,6 +305,10 @@ void run(CHUNK *chunk) {
                     return;
                 }
                 vm_call(&f->chunk, f->arity);
+                break;
+
+            case OP_BOOLEAN:
+                vm.stack_top[-1] = BOOL_INIT((value_booleaness(vm_stack_peek(0))));
                 break;
 
             case OP_RETURN:
