@@ -200,6 +200,9 @@ void init_parser() {
 
 OBJECT *new_function() {
     OBJ_FUNCTION *obj_fun_p = (OBJ_FUNCTION *)malloc(sizeof(OBJ_FUNCTION));
+
+    //printf("Created function: %p\n", (void *)obj_fun_p);
+
     obj_fun_p->arity = 0;
     obj_fun_p->name = NULL;
     init_chunk(&obj_fun_p->chunk);

@@ -151,6 +151,9 @@ uint8_t are_values_equal(Value a, Value b) {
 
     if (IS_STRING(a))
         return (AS_OBJ_STRING(a) == AS_OBJ_STRING(b));
+
+    if (IS_FUNCTION(a))
+        return (AS_OBJ_FUNCTION(a) == AS_OBJ_FUNCTION(b));
 }
 
 //only nil and boolean.false are false
@@ -174,7 +177,7 @@ uint32_t hash_string(const char *string, int len) {
 
 OBJECT *obj_constant_string_init(int len, const char *start) {
     uint32_t hash_value = hash_string(start, len);
-    OBJ_STRING *obj_str_p = (OBJ_STRING *)malloc(sizeof(OBJECT));
+    OBJ_STRING *obj_str_p = (OBJ_STRING *)malloc(sizeof(OBJ_STRING));
     obj_str_p->len = len;
     obj_str_p->constant_string = start;
     obj_str_p->hash_value = hash_value;
@@ -193,7 +196,7 @@ OBJECT *obj_string_concatenate(Value a, Value b) {
 
     int new_len = obj_str_a->len + obj_str_b->len;
 
-    OBJ_STRING *obj_str_new = (OBJ_STRING *)malloc(sizeof(OBJECT) + sizeof(char) * new_len);
+    OBJ_STRING *obj_str_new = (OBJ_STRING *)malloc(sizeof(OBJ_STRING) + sizeof(char) * new_len);
     obj_str_new->len = new_len;
     obj_str_new->constant_string = NULL;
 

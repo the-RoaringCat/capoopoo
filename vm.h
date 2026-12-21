@@ -147,6 +147,8 @@ void vm_compare_values() {
     Value b = vm_stack_peek(0);
     Value a = vm_stack_peek(1);
 
+    
+
     uint8_t result = are_values_equal(a, b);
 
     vm.stack_top[-2] = BOOL_INIT(result);

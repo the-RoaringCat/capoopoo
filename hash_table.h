@@ -58,7 +58,7 @@ ENTRY *find_entry(HashTable *hs, OBJ_STRING *key) {
 }
 
 void hash_table_insert(HashTable *hs, OBJ_STRING *key, Value value) {
-    key->hash_value = hash_string(key->constant_string, key->len);
+    key->hash_value = hash_string(GET_STRING(key), key->len);
 
     ENTRY *new_entry = find_entry(hs, key);
 
