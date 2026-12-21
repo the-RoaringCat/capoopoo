@@ -1,0 +1,29 @@
+fun make_function(language) {
+    fun english(name) {
+        print "hello, " + name;
+    }
+
+    fun singlish(name) {
+        print "eh, " + name;
+    }
+
+    fun gibberish(name) {
+        print "aba aba";
+    }
+
+    if (language == "english") {
+        return english;
+    } else if (language == "singlish") {
+        return singlish;
+    }
+
+    return gibberish;
+}
+
+var a = make_function("english");
+var b = make_function("singlish");
+var c = make_function(111);
+
+a("mike");
+b("mike");
+c("mike");

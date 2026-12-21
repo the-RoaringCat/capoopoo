@@ -249,7 +249,8 @@ void run(CHUNK *chunk) {
             case OP_PLUS: 
                 if (IS_STRING(vm_stack_peek(1)) && IS_STRING(vm_stack_peek(0))) {
                     //mem leak here
-                    vm.stack_top[-2] = STRING_INIT(obj_string_concatenate(vm_stack_peek(1), vm_stack_peek(0)));
+                    vm.stack_top[-2] = STRING_INIT((obj_string_concatenate(vm_stack_peek(1), vm_stack_peek(0))));
+                    vm.stack_top[-2].object = (OBJECT *)vm_allocate_string(AS_OBJ_STRING(vm.stack_top[-2]));
                     pop();
                 } else {
                     BINARY(NUMBER_INIT, +); 

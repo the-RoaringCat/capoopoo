@@ -334,7 +334,7 @@ void variable() {
 void add_local_variable(TOKEN t) {
     int index = find_local(t);
     if (index != -1 && current_compiler->locals[index].depth == current_compiler->depth) {
-        compile_error("variable redefination");
+        compile_error("local variable redefination");
     }
 
     LOCAL *new_local = &current_compiler->locals[current_compiler->count++];
