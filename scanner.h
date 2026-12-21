@@ -51,7 +51,7 @@ TOKEN make_identifier_token();
 TOKEN make_error_token(const char *message);
 TOKEN scan_a_token();
 void scanner_print_a_line();
-void print_token();
+void print_token(TOKEN t);
 
 
 #if defined(SCANNER_IMPLEMENTATION)

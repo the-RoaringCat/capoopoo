@@ -6,7 +6,7 @@
 
 
 int disassemble_instruction(CHUNK *chunk, int offset);
-void disassemble_chunk(CHUNK *chunk);
+void disassemble_chunk(OBJ_FUNCTION *function);
 
 
 #if defined(DEBUG_IMPLEMENTATION) 
@@ -20,10 +20,6 @@ int disassemble_instruction(CHUNK *chunk, int offset) {
 
     switch (opcode) {
         Value constant;
-
-        case OP_RETURN:
-            printf("OP_RETURN\n");
-            return offset + 1;
 
         case OP_ADDR:
             printf("OP_ADDR         ");
@@ -124,6 +120,19 @@ int disassemble_instruction(CHUNK *chunk, int offset) {
             printf("OP_POP\n");
             return offset + 1;
 
+        case OP_CALL:
+            printf("OP_CALL         ");
+            printf("    %d argument(s)\n", chunk->bytes[offset + 1]);
+            return offset + 2;
+        case OP_RETURN:
+
+            printf("OP_RETURN\n");
+            return offset + 1;
+
+        case OP_EXIT:
+            printf("OP_EXIT\n");
+            return offset + 1;
+
             
         default:
             printf("UNKNOWN OP      ");
@@ -132,11 +141,13 @@ int disassemble_instruction(CHUNK *chunk, int offset) {
     }
 }
 
-void disassemble_chunk(CHUNK *chunk) {
-    printf("==== disassemble ====\n");
+void disassemble_chunk(OBJ_FUNCTION *function) {
+    printf("==== ");
+    print_value(FUNCTION_INIT((OBJECT *)function));
+    printf(" ====\n");
 
-    for (int offset = 0; offset < chunk->len;) {
-        offset = disassemble_instruction(chunk, offset);
+    for (int offset = 0; offset < function->chunk.len;) {
+        offset = disassemble_instruction(&function->chunk, offset);
     }
 }
 

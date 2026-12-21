@@ -6,26 +6,29 @@
 #include "common.h"
 
 
-#define BOOL_INIT(value)    (Value){.type = VAL_BOOL, .boolean = ((value) > 0 ? 1 : 0)}
-#define NIL_INIT            ((Value){.type = VAL_NIL, .number = 0})
-#define NUMBER_INIT(value)  (Value){.type = VAL_NUMBER, .number = (value)}
-#define TOMB_INIT           (Value){.type = VAL_TOMB}
+#define BOOL_INIT(value)        (Value){.type = VAL_BOOL, .boolean = ((value) > 0 ? 1 : 0)}
+#define NIL_INIT                ((Value){.type = VAL_NIL, .number = 0})
+#define NUMBER_INIT(value)      (Value){.type = VAL_NUMBER, .number = (value)}
+#define TOMB_INIT               (Value){.type = VAL_TOMB}
 
-#define STRING_INIT(obj_p)  (Value){.type = VAL_STRING, .object = (obj_p)}
+#define STRING_INIT(obj_p)      (Value){.type = VAL_STRING, .object = (obj_p)}
+#define FUNCTION_INIT(obj_p)    (Value){.type = VAL_FUNCTION, .object = (obj_p)}
 
-
-#define IS_NUMBER(value)    (value.type == VAL_NUMBER)
-#define IS_NIL(value)       (value.type == VAL_NIL)
-#define IS_BOOL(value)      (value.type == VAL_BOOL)
-#define IS_STRING(value)    (value.type == VAL_STRING)
-#define IS_TOMB(value)      (value.type == VAL_TOMB)
+#define IS_NUMBER(value)        (value.type == VAL_NUMBER)
+#define IS_NIL(value)           (value.type == VAL_NIL)
+#define IS_BOOL(value)          (value.type == VAL_BOOL)
+#define IS_STRING(value)        (value.type == VAL_STRING)
+#define IS_FUNCTION(value)      (value.type == VAL_FUNCTION)
+#define IS_TOMB(value)          (value.type == VAL_TOMB)
 
 #define AS_OBJ_STRING(value)    ((OBJ_STRING *)value.object)
+#define AS_OBJ_FUNCTION(value)  ((OBJ_FUNCTION *)value.object)
 
 #define GET_STRING(obj_string)  (((obj_string)->constant_string == NULL) ? (obj_string)->string : (obj_string)->constant_string)
 
 typedef enum {
-    STRING = 0
+    STRING = 0,
+    FUNCTION
 } ObjectType;
 
 typedef struct object {
@@ -40,11 +43,14 @@ typedef struct obj_string {
     char string[];
 } OBJ_STRING;
 
+
+
 typedef enum {
     VAL_NIL = 0,
     VAL_BOOL,
     VAL_NUMBER,
     VAL_STRING,
+    VAL_FUNCTION,
     VAL_TOMB
 } ValueType;
 
@@ -65,6 +71,24 @@ typedef struct da_ValueArray {
         Value *items; //for the macro
     };
 } ValueArray;
+
+typedef struct da_chunk {
+    int capacity;
+    int len;
+    union {
+        uint8_t *bytes;
+        uint8_t *items; //for the macro
+    };
+
+    ValueArray constants;
+} CHUNK;
+
+typedef struct obj_function {
+    OBJECT object;
+    int arity;
+    CHUNK chunk;
+    OBJ_STRING *name;
+} OBJ_FUNCTION;
 
 void init_value_array(ValueArray *va);
 void free_value_array(ValueArray *va);
@@ -102,6 +126,13 @@ void print_value(Value value) {
     } else if (IS_STRING(value)) {
         OBJ_STRING *obj_str_p = AS_OBJ_STRING(value);
         printf("\"%.*s\"", obj_str_p->len, (obj_str_p->constant_string ? obj_str_p->constant_string : obj_str_p->string));
+    } else if (IS_FUNCTION(value)) {
+        OBJ_FUNCTION *obj_fun_p = AS_OBJ_FUNCTION(value);
+        if (obj_fun_p->name == NULL) {
+            printf("<script>");
+            return;
+        }
+        printf("<function: \"%.*s\">", obj_fun_p->name->len, obj_fun_p->name->constant_string);
     }
 }
 
@@ -152,6 +183,8 @@ OBJECT *obj_constant_string_init(int len, const char *start) {
     obj_p->type = STRING;
     return obj_p;
 }
+
+
 
 OBJECT *obj_string_concatenate(Value a, Value b) {
     //a then b

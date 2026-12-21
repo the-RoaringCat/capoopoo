@@ -6,16 +6,7 @@
 #include "value.h"
 #include "common.h"
 
-typedef struct da_chunk {
-    int capacity;
-    int len;
-    union {
-        uint8_t *bytes;
-        uint8_t *items; //for the macro
-    };
 
-    ValueArray constants;
-} CHUNK;
 
 typedef enum opcode {
     OP_RETURN = 0,
@@ -42,7 +33,9 @@ typedef enum opcode {
     OP_ADDR_16,
     OP_JUMP,
     OP_JUMP_FALSE,
-    OP_JUMP_BACK
+    OP_JUMP_BACK,
+    OP_CALL,
+    OP_EXIT
 } OPCODE;
 
 int add_constant(CHUNK *chunk, Value constant);

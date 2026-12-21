@@ -9,10 +9,19 @@
 #include "debug.h"
 #include "hash_table.h"
 
+typedef struct call_frame {
+    uint8_t *return_ip;
+    Value *frame_pointer;
+    CHUNK *chunk;
+} CallFrame;
+
 typedef struct virtual_machine {
     CHUNK *chunk;
     uint8_t *ip;
     uint16_t addr;
+
+    CallFrame frames[1024];
+    CallFrame *frame_top;
 
     Value stack[1024];
     Value *stack_top;
@@ -20,6 +29,8 @@ typedef struct virtual_machine {
     HashTable global_variables;
     HashTable string_pool;
 } VM;
+
+
 
 VM vm;
 
@@ -29,6 +40,7 @@ void init_vm_stack();
 OBJ_STRING *vm_allocate_string(OBJ_STRING *string);
 void push(Value value);
 Value pop();
+void vm_call(CHUNK *chunk, uint8_t arity);
 void interpret(const char *source);
 void run(CHUNK *chunk);
 
@@ -58,10 +70,14 @@ void init_vm_stack() {
     vm.stack_top = vm.stack;
 }
 
+void init_vm_frames() {
+    vm.frame_top = vm.frames;
+}
+
 void init_vm(CHUNK *chunk) {
-    vm.chunk = chunk;
-    vm.ip = chunk->bytes;
     init_vm_stack();
+    init_vm_frames();
+    vm_call(chunk, 0);
     hash_table_init(&vm.global_variables);
     hash_table_init(&vm.string_pool);
 }
@@ -72,6 +88,29 @@ void free_vm() {
     #endif
     free_chunk(vm.chunk);
 }
+
+void vm_call(CHUNK *chunk, uint8_t arity) {
+    CallFrame new_frame = {.return_ip = vm.ip, .frame_pointer = vm.stack_top - arity, .chunk = vm.chunk};
+
+    vm.chunk = chunk;
+    vm.ip = chunk->bytes;
+
+    *vm.frame_top = new_frame;
+    vm.frame_top++;
+}
+
+void vm_return() {
+    Value return_value = pop();
+    vm.frame_top--;
+
+    CallFrame top = vm.frame_top[0];
+    vm.chunk = top.chunk;
+    vm.ip = top.return_ip;
+    vm.stack_top = top.frame_pointer;
+    pop();
+    push(return_value);
+}
+
 
 void push(Value value) {
     if (IS_STRING(value)) {
@@ -97,14 +136,10 @@ Value vm_stack_peek(int which) {
 }
 
 void interpret(const char *source) {
-    int rc; 
-    CHUNK chunk;
-    rc = compile(source, &chunk);
-    if (rc == -1) return;
-    #if defined(DEBUG_IMPLEMENTATION)
-    disassemble_chunk(&chunk);
-    #endif //DEBUG_IMPLEMENTATION
-    run(&chunk);  
+    OBJ_FUNCTION *obj_fun_p = compile(source);
+    if (obj_fun_p == NULL) return;
+    
+    run(&obj_fun_p->chunk);  
 }
 
 
@@ -168,8 +203,6 @@ int vm_get_global(Value identifier, Value *value) {
 }
 
 
-
-
 void run(CHUNK *chunk) {
     init_vm(chunk);
 
@@ -189,8 +222,6 @@ void run(CHUNK *chunk) {
                 }\
             } while(0)
 
-            case OP_RETURN:
-                goto done;
 
             case OP_ADDR:
             case OP_ADDR_16: 
@@ -258,11 +289,30 @@ void run(CHUNK *chunk) {
             }
 
             case OP_GET_LOCAL: 
-                push(vm.stack[vm.addr]);
+                push(vm.frame_top[-1].frame_pointer[vm.addr]);
                 break;
             case OP_SET_LOCAL:
-                vm.stack[vm.addr] = vm_stack_peek(0);
+                vm.frame_top[-1].frame_pointer[vm.addr] = vm_stack_peek(0);
                 break;
+
+            case OP_CALL:
+                uint8_t arg_count = *vm.ip++;
+                OBJ_FUNCTION *f = AS_OBJ_FUNCTION(vm_stack_peek(arg_count));
+                if (f->arity != arg_count) {
+                    //runtime error
+                    printf("expecting %d arguments but received %d\n", f->arity, arg_count);
+                    return;
+                }
+                vm_call(&f->chunk, f->arity);
+                break;
+
+            case OP_RETURN:
+                vm_return();
+                break;
+
+            case OP_EXIT:
+                goto done;
+
             default:
                 goto done;
 

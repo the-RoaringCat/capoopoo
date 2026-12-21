@@ -28,7 +28,11 @@ typedef struct {
     int update_offset;
 } LOOP;
 
-typedef struct {
+typedef struct compiler{
+    struct compiler *previous_compiler;
+    OBJ_FUNCTION *function;
+    int is_function;
+
     LOCAL locals[UINT16_MAX + 1];
     int depth;
     int count;
@@ -60,7 +64,7 @@ typedef struct {
     Operation infix_op;
     Precedence precedence;
 } ParseRule;
-int compile(const char *source, CHUNK *chunk);
+OBJ_FUNCTION *compile(const char *source);
 void expression_statement();
 void expression();
 void grouping();
@@ -74,11 +78,12 @@ void literal();
 void declaration();
 void statement();
 void init_parser();
+void call();
 void emit_bytes(int count, ...);
 int remove_last_instruction();
 
 ParseRule rules[] = {
-  [TOKEN_LEFT_PAREN]    = {grouping, NULL,   PREC_NONE},
+  [TOKEN_LEFT_PAREN]    = {grouping, call,   PREC_CALL},
   [TOKEN_RIGHT_PAREN]   = {NULL,     NULL,   PREC_NONE},
   [TOKEN_LEFT_BRACE]    = {NULL,     NULL,   PREC_NONE}, 
   [TOKEN_RIGHT_BRACE]   = {NULL,     NULL,   PREC_NONE},
@@ -122,14 +127,14 @@ ParseRule rules[] = {
 };
 
 PARSER parser;
-COMPILER *current_compiler;
-CHUNK *compiling_chunk;
+COMPILER *current_compiler = NULL;
+
 
 
 
 #if defined(COMPILER_IMPLEMENTATION)
 static CHUNK *get_current_chunk() {
-    return compiling_chunk;
+    return &current_compiler->function->chunk;
 }
 
 static void compile_error(const char *message) {
@@ -158,8 +163,6 @@ static void parser_advance() {
         compile_error(parser.current_token.start);
     }
 }
-
-
 
 TOKEN consume(TokenType type, char *message) {
     if (parser.current_token.type == type) {
@@ -193,20 +196,45 @@ void init_parser() {
     parser.is_panic = 0;
 }
 
-void init_compiler(COMPILER *compiler) {
+OBJECT *new_function() {
+    OBJ_FUNCTION *obj_fun_p = (OBJ_FUNCTION *)malloc(sizeof(OBJ_FUNCTION));
+    obj_fun_p->arity = 0;
+    obj_fun_p->name = NULL;
+    init_chunk(&obj_fun_p->chunk);
+
+    OBJECT *obj_p = (OBJECT *)obj_fun_p;
+    obj_p->type = FUNCTION;
+    return obj_p;
+}
+
+void init_compiler(COMPILER *compiler, int is_function) {
+    compiler->previous_compiler = current_compiler;
+    current_compiler = compiler;
+
+    compiler->is_function = is_function;
     compiler->count = 0;
     compiler->depth = 0;
     compiler->loop_count = 0;
+    compiler->function = (OBJ_FUNCTION *)new_function();    
 }
 
-int compile(const char *source, CHUNK *chunk) {
-    compiling_chunk = chunk;
-    COMPILER compiler;
-    current_compiler = &compiler;
+OBJECT *end_compiler() {
+    OBJ_FUNCTION *obj_fun_p = current_compiler->function;
 
-    init_chunk(get_current_chunk());
+#if defined(DEBUG_IMPLEMENTATION)
+    if (parser.is_error == 0)
+        disassemble_chunk(obj_fun_p);
+#endif
+    current_compiler = current_compiler->previous_compiler;
+    return (OBJECT *)obj_fun_p;
+}
+
+OBJ_FUNCTION *compile(const char *source) {
+
+    COMPILER compiler;
+    init_compiler(&compiler, 0);
+    
     init_parser();
-    init_compiler(current_compiler);
     init_scanner(source);
 
     
@@ -218,11 +246,14 @@ int compile(const char *source, CHUNK *chunk) {
     //this consume is problematic as after consuming EOF, it scan for another token
     //this is resolved in scanner where it would peek for '\0' so it keep returning EOF
     consume(TOKEN_EOF, "expecting an EOF token at the end of file");
-    emit_bytes(1, OP_RETURN);
+    emit_bytes(1, OP_EXIT);
+
+    OBJ_FUNCTION *function = (OBJ_FUNCTION *)end_compiler();
 
     if (parser.is_error)
-        return -1;
-    return 1;
+        return NULL;
+
+    return function;
 }
 
 void parse_precedence(Precedence precedence) {
@@ -295,6 +326,8 @@ void variable() {
     emit_constant(NUMBER_INIT(local_index), OP_GET_LOCAL);
 }
 
+
+
 void variable_declaration() {
     TOKEN t = consume(TOKEN_IDENTIFIER, "expecting an identifier after keyword \"var\"");
     
@@ -361,10 +394,105 @@ void sync() {
     }
 }
 
+uint8_t argument_list() {
+    uint8_t count = 0;
+    if (parser.current_token.type == TOKEN_RIGHT_PAREN) return count;
+    while (1) {
+        expression();
+        count++;
+
+        if (parser.current_token.type == TOKEN_COMMA) {
+            parser_advance();
+        } else {
+            return count;
+        }
+    }
+}
+
+void call() {
+    uint8_t arg_count = argument_list();
+    consume(TOKEN_RIGHT_PAREN, "expecting a right parenthesis after function parameters");
+    emit_bytes(2, OP_CALL, arg_count);
+}
+
+void return_statement() {
+    if (current_compiler->is_function == 0) {
+        emit_bytes(1, OP_EXIT);
+        expression();
+        consume(TOKEN_SEMICOLON, "expecting a semicolon ';' at the end of a statement");
+        return;
+    }
+
+    if (parser.current_token.type == TOKEN_SEMICOLON) {
+        emit_bytes(1, OP_NIL);
+    } else {
+        expression();
+    }
+
+    consume(TOKEN_SEMICOLON, "expecting a semicolon ';' at the end of a statement");
+    emit_bytes(1, OP_RETURN);
+}
+
+int parameter_list() {
+    int count = 0;
+    if (parser.current_token.type == TOKEN_RIGHT_PAREN) return count;
+    while (1) {
+        TOKEN t = consume(TOKEN_IDENTIFIER, "expecting a function parameter");
+        LOCAL *new_local = &current_compiler->locals[current_compiler->count++];
+        new_local->name = t;
+        new_local->depth = current_compiler->depth;
+        count++;
+
+        if (parser.current_token.type == TOKEN_COMMA) {
+            parser_advance();
+        } else {
+            return count;
+        }
+    }
+}
+
+void function_defination() {
+    COMPILER compiler;
+    init_compiler(&compiler, 1);   
+    current_compiler->function->name = (OBJ_STRING *)obj_constant_string_init(parser.previous_token.len, parser.previous_token.start);
+    
+    begin_scope(); //so that parameters live in the stack
+    consume(TOKEN_LEFT_PAREN, "expecting a left parenthesis '(' after function identifier");
+    current_compiler->function->arity = parameter_list();
+    consume(TOKEN_RIGHT_PAREN, "expecting a right parenthesis ')' after function parameters");
+    consume(TOKEN_LEFT_BRACE, "expecting a left brace '{' before function body");
+    block();
+    CHUNK *chunk = get_current_chunk();
+    if (chunk->bytes[chunk->len - 1] != OP_RETURN) {
+        emit_bytes(2, OP_NIL, OP_RETURN);
+    }
+    OBJECT *function = end_compiler();
+
+    emit_constant(FUNCTION_INIT(function), OP_CONSTANT); //push to the stack
+}
+
+void function_declaration() {
+    TOKEN t = consume(TOKEN_IDENTIFIER, "expecting a function identifier");
+
+    function_defination(); //this should leave a function object on the stack
+
+    if (current_compiler->depth == 0) {
+        //global
+        emit_constant(STRING_INIT(obj_constant_string_init(t.len, t.start)), OP_DEFINE_GLOBAL);
+    } else {
+        LOCAL *new_local = &current_compiler->locals[current_compiler->count++];
+        new_local->name = t;
+        new_local->depth = current_compiler->depth;
+    }
+}
+
 void declaration() {
     if (parser.current_token.type == TOKEN_VAR) {
         parser_advance();
         variable_declaration();
+    } else if (parser.current_token.type == TOKEN_FUN) {
+        parser_advance();
+        function_declaration();
     } else {
         statement();
     }
@@ -571,7 +699,10 @@ void statement() {
     } else if (parser.current_token.type == TOKEN_CONTINUE) {
         parser_advance();
         continue_statement();
-    }else {
+    } else if(parser.current_token.type == TOKEN_RETURN) {
+        parser_advance();
+        return_statement();
+    } else {
         expression_statement();
     }
 }
