@@ -328,7 +328,16 @@ void variable() {
     emit_constant(NUMBER_INIT(local_index), OP_GET_LOCAL);
 }
 
+void add_local_variable(TOKEN t) {
+    int index = find_local(t);
+    if (index != -1 && current_compiler->locals[index].depth == current_compiler->depth) {
+        compile_error("variable redefination");
+    }
 
+    LOCAL *new_local = &current_compiler->locals[current_compiler->count++];
+    new_local->name = t;
+    new_local->depth = current_compiler->depth;
+}
 
 void variable_declaration() {
     TOKEN t = consume(TOKEN_IDENTIFIER, "expecting an identifier after keyword \"var\"");
@@ -345,9 +354,7 @@ void variable_declaration() {
         //only global requires look up, locals are already on the stack, done by above lines
         emit_constant(STRING_INIT(obj_constant_string_init(t.len, t.start)), OP_DEFINE_GLOBAL);
     } else {
-        LOCAL *new_local = &current_compiler->locals[current_compiler->count++];
-        new_local->name = t;
-        new_local->depth = current_compiler->depth;
+        add_local_variable(t);
     }
 
     consume(TOKEN_SEMICOLON, "expecting a semicolon ';' at the end of a variable declaration");
@@ -440,9 +447,7 @@ int parameter_list() {
     if (parser.current_token.type == TOKEN_RIGHT_PAREN) return count;
     while (1) {
         TOKEN t = consume(TOKEN_IDENTIFIER, "expecting a function parameter");
-        LOCAL *new_local = &current_compiler->locals[current_compiler->count++];
-        new_local->name = t;
-        new_local->depth = current_compiler->depth;
+        add_local_variable(t);
         count++;
 
         if (parser.current_token.type == TOKEN_COMMA) {
@@ -453,14 +458,15 @@ int parameter_list() {
     }
 }
 
-void function_defination() {
+void function_defination(TOKEN name) {
     COMPILER compiler;
     init_compiler(&compiler, 1);   
     current_compiler->function->name = (OBJ_STRING *)obj_constant_string_init(parser.previous_token.len, parser.previous_token.start);
     
     begin_scope(); //so that parameters live in the stack
+    add_local_variable(name); //name of the function
     consume(TOKEN_LEFT_PAREN, "expecting a left parenthesis '(' after function identifier");
-    current_compiler->function->arity = parameter_list();
+    current_compiler->function->arity = parameter_list() + 1;
     consume(TOKEN_RIGHT_PAREN, "expecting a right parenthesis ')' after function parameters");
     consume(TOKEN_LEFT_BRACE, "expecting a left brace '{' before function body");
     block();
@@ -476,15 +482,13 @@ void function_defination() {
 void function_declaration() {
     TOKEN t = consume(TOKEN_IDENTIFIER, "expecting a function identifier");
 
-    function_defination(); //this should leave a function object on the stack
+    function_defination(t); //this should leave a function object on the stack
 
     if (current_compiler->depth == 0) {
         //global
         emit_constant(STRING_INIT(obj_constant_string_init(t.len, t.start)), OP_DEFINE_GLOBAL);
     } else {
-        LOCAL *new_local = &current_compiler->locals[current_compiler->count++];
-        new_local->name = t;
-        new_local->depth = current_compiler->depth;
+        add_local_variable(t);
     }
 }
 

@@ -107,7 +107,7 @@ void vm_return() {
     vm.chunk = top.chunk;
     vm.ip = top.return_ip;
     vm.stack_top = top.frame_pointer;
-    pop();
+    //pop();
     push(return_value);
 }
 
@@ -299,7 +299,7 @@ void run(CHUNK *chunk) {
             case OP_CALL:
                 uint8_t arg_count = *vm.ip++;
                 OBJ_FUNCTION *f = AS_OBJ_FUNCTION(vm_stack_peek(arg_count));
-                if (f->arity != arg_count) {
+                if (f->arity != arg_count + 1) {
                     //runtime error
                     printf("expecting %d arguments but received %d\n", f->arity, arg_count);
                     return;
