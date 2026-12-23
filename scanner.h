@@ -79,6 +79,18 @@ TOKEN make_token(TokenType type) {
     return t;
 }
 
+void skip_comment() {
+    if (peek(0) == '/' && peek(1) == '/') {
+        while (1) {
+            char c = peek(0);
+            if (c == '\n')
+                return;
+
+            scanner_advance();
+        }
+    }
+}
+
 TOKEN scan_a_token() {
     skip_whitespace();
     scanner.start = scanner.current;
@@ -185,7 +197,9 @@ void scanner_print_a_line() {
 }
 void skip_whitespace() {
     while (1) {
+        skip_comment();
         char c = peek(0);
+
 
         if (!isspace(c)) 
             return;
