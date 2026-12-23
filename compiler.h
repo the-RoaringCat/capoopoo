@@ -99,6 +99,10 @@ ParseRule rules[] = {
   [TOKEN_BANG]          = {unary,     NULL,   PREC_NONE},
   [TOKEN_BANG_EQUAL]    = {NULL,     binary, PREC_EQUALITY},
   [TOKEN_EQUAL]         = {NULL,     assignment,   PREC_ASSIGNMENT},
+  [TOKEN_PLUS_EQUAL]    = {NULL,     assignment,   PREC_ASSIGNMENT},
+  [TOKEN_MINUS_EQUAL]   = {NULL,     assignment,   PREC_ASSIGNMENT},
+  [TOKEN_STAR_EQUAL]    = {NULL,     assignment,   PREC_ASSIGNMENT},
+  [TOKEN_SLASH_EQUAL]   = {NULL,     assignment,   PREC_ASSIGNMENT},
   [TOKEN_EQUAL_EQUAL]   = {NULL,     binary, PREC_EQUALITY},
   [TOKEN_GREATER]       = {NULL,     binary, PREC_COMPARISON},
   [TOKEN_GREATER_EQUAL] = {NULL,     binary, PREC_COMPARISON},
@@ -159,8 +163,10 @@ static void parser_advance() {
     while (1) {
         parser.current_token = scan_a_token();
        
-        if (parser.current_token.type != TOKEN_ERROR)
+        if (parser.current_token.type != TOKEN_ERROR) {
+            //print_token(parser.current_token);
             break;
+        }
         
         compile_error(parser.current_token.start);
     }
@@ -174,6 +180,14 @@ TOKEN consume(TokenType type, char *message) {
 
     compile_error(message);
     return parser.previous_token;
+}
+
+int match(TokenType type) {
+    if (parser.current_token.type != type)
+        return 0;
+
+    parser_advance();
+    return 1;
 }
 
 static void emit_constant(Value constant, OPCODE opcode) {
@@ -200,8 +214,6 @@ void init_parser() {
 
 OBJECT *new_function() {
     OBJ_FUNCTION *obj_fun_p = (OBJ_FUNCTION *)malloc(sizeof(OBJ_FUNCTION));
-
-    //printf("Created function: %p\n", (void *)obj_fun_p);
 
     obj_fun_p->arity = 0;
     obj_fun_p->name = NULL;
@@ -248,8 +260,6 @@ OBJ_FUNCTION *compile(const char *source) {
         declaration();
     }
 
-    //this consume is problematic as after consuming EOF, it scan for another token
-    //this is resolved in scanner where it would peek for '\0' so it keep returning EOF
     consume(TOKEN_EOF, "expecting an EOF token at the end of file");
     emit_bytes(1, OP_EXIT);
 
@@ -291,16 +301,36 @@ int remove_last_instruction(uint8_t bytes_removed[4]) {
 
 
 void assignment() {
+    TokenType operator = parser.previous_token.type;
+
     if (get_current_chunk()->len == (parser.previous_instruction_offset + 1)) {
-        //reason: OP_GET is at least 3 bytes, if there is a single byte op at the end, it is not 
-        //an lvalue
+        //reason: OP_GET is at least 3 bytes, if there is a single byte op at the end, it is not an lvalue
         compile_error("expecting lvalue before assignment");
     }
+
     uint8_t prev[4];
-    int len = remove_last_instruction(prev);
+    int len = remove_last_instruction(prev); //remove get instruction
+
+    if (operator != TOKEN_EQUAL) {
+        //restore the get instruction
+        if (len == 3) {
+            emit_bytes(len, prev[0], prev[1], prev[2]);
+        } else {
+            emit_bytes(len, prev[0], prev[1], prev[2], prev[3]);
+        }
+    }
 
     parse_precedence(PREC_ASSIGNMENT); //right associate
 
+    switch (operator) {
+        case TOKEN_PLUS_EQUAL:   emit_bytes(1, (uint8_t)OP_PLUS); break;
+        case TOKEN_MINUS_EQUAL:  emit_bytes(1, (uint8_t)OP_MINUS); break;
+        case TOKEN_STAR_EQUAL:   emit_bytes(1, (uint8_t)OP_MULTIPLY); break;
+        case TOKEN_SLASH_EQUAL:  emit_bytes(1, (uint8_t)OP_DIVIDE); break;
+        default :                break;
+    }
+
+    //+ 1 to change to set instruction
     if (len == 3) {
         emit_bytes(len, prev[0], prev[1], prev[2] + 1);
         return;
@@ -346,8 +376,7 @@ void variable_declaration() {
     TOKEN t = consume(TOKEN_IDENTIFIER, "expecting an identifier after keyword \"var\"");
     
 
-    if (parser.current_token.type == TOKEN_EQUAL) {
-        parser_advance();
+    if (match(TOKEN_EQUAL)) {
         expression();
     } else {
         emit_bytes(1, (uint8_t)OP_NIL);
@@ -413,9 +442,7 @@ uint8_t argument_list() {
         expression();
         count++;
 
-        if (parser.current_token.type == TOKEN_COMMA) {
-            parser_advance();
-        } else {
+        if (!match(TOKEN_COMMA)) {
             return count;
         }
     }
@@ -453,9 +480,7 @@ int parameter_list() {
         add_local_variable(t);
         count++;
 
-        if (parser.current_token.type == TOKEN_COMMA) {
-            parser_advance();
-        } else {
+        if (!match(TOKEN_COMMA)) {
             return count;
         }
     }
@@ -496,11 +521,9 @@ void function_declaration() {
 }
 
 void declaration() {
-    if (parser.current_token.type == TOKEN_VAR) {
-        parser_advance();
+    if (match(TOKEN_VAR)) {
         variable_declaration();
-    } else if (parser.current_token.type == TOKEN_FUN) {
-        parser_advance();
+    } else if (match(TOKEN_FUN)) {
         function_declaration();
     } else {
         statement();
@@ -520,7 +543,7 @@ void set_jump_distance_backward(int jump_instruction_offset, int target_offset) 
 }
 
 void set_jump_distance_to_current(int jump_instruction_offset, int is_skipping_last) {
-    int distance = parser.previous_instruction_offset - (jump_instruction_offset + 3); //+1 since ip point at NEXT instruction
+    int distance = parser.previous_instruction_offset - (jump_instruction_offset + 3); //+3 for jump instruction is 3 byte long
 
     if (is_skipping_last) distance += parser.previous_instruction_len;
 
@@ -534,7 +557,6 @@ void set_jump_distance_to_current(int jump_instruction_offset, int is_skipping_l
 
     get_current_chunk()->bytes[jump_instruction_offset + 1] = low_distance;
     get_current_chunk()->bytes[jump_instruction_offset + 2] = high_distance;
-
 }
 
 void if_statement() {
@@ -563,10 +585,7 @@ void if_statement() {
     //     else block      //    
     //*********************//
 
-    if (parser.current_token.type == TOKEN_ELSE) {
-        parser_advance();
-        statement();
-    }
+    if (match(TOKEN_ELSE)) statement();
 
     set_jump_distance_to_current(then_finish_jump_offset, 1); //after second OP_POP when no else OR after else
 }
@@ -575,7 +594,7 @@ void begin_loop(){
     current_compiler->loops[current_compiler->loop_count++].start_depth = current_compiler->depth;
 }
 
-void set_loop(int update_offset) {
+void save_loop_body_offset(int update_offset) {
     current_compiler->loops[current_compiler->loop_count - 1].update_offset = update_offset;
 }
 
@@ -586,7 +605,7 @@ void end_loop() {
 void while_statement() {
     begin_loop();
     int start_offset = get_current_chunk()->len;
-    set_loop(start_offset);
+    save_loop_body_offset(start_offset);
     
     consume(TOKEN_LEFT_PAREN, "expecting a left parenthesis '(' after while");
     expression(); //condition
@@ -640,7 +659,7 @@ void for_statement() {
     //      update         //    
     //*********************//
     int update_offset = get_current_chunk()->len;
-    set_loop(update_offset);
+    save_loop_body_offset(update_offset);
     if (parser.current_token.type != TOKEN_RIGHT_PAREN) {
         expression();
         emit_bytes(1, OP_POP);
@@ -711,28 +730,21 @@ void or() {
 }
 
 void statement() {
-    if (parser.current_token.type == TOKEN_PRINT) {
-        parser_advance();
+    if (match(TOKEN_PRINT)) {
         expression();
         consume(TOKEN_SEMICOLON, "expecting a semicolon ';' at the end of a statement");
         emit_bytes(1, (uint8_t)OP_PRINT);
-    } else if (parser.current_token.type == TOKEN_IF) {
-        parser_advance();
+    } else if (match(TOKEN_IF)) {
         if_statement();
-    } else if (parser.current_token.type == TOKEN_LEFT_BRACE) {
-        parser_advance();
+    } else if (match(TOKEN_LEFT_BRACE)) {
         block();
-    } else if (parser.current_token.type == TOKEN_WHILE) {
-        parser_advance();
+    } else if (match(TOKEN_WHILE)) {
         while_statement();
-    } else if (parser.current_token.type == TOKEN_FOR) {
-        parser_advance();
+    } else if (match(TOKEN_FOR)) {
         for_statement();
-    } else if (parser.current_token.type == TOKEN_CONTINUE) {
-        parser_advance();
+    } else if (match(TOKEN_CONTINUE)) {
         continue_statement();
-    } else if(parser.current_token.type == TOKEN_RETURN) {
-        parser_advance();
+    } else if(match(TOKEN_RETURN)) {
         return_statement();
     } else {
         expression_statement();

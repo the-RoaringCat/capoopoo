@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 #include <stdlib.h>
+#include <stdarg.h>
 #include "chunk.h"
 #include "value.h"
 #include "compiler.h"
@@ -205,6 +206,15 @@ int vm_get_global(Value identifier, Value *value) {
     return hash_table_get(&vm.global_variables, key ? key : AS_OBJ_STRING(identifier), value);
 }
 
+void runtime_error(char *message, ...) {
+    va_list args;
+    va_start(args, message);
+
+    printf("\x1b[31merror: \x1b[0m");
+    vprintf(message, args);
+    printf("\n");
+    va_end(args);
+}
 
 void run(CHUNK *chunk) {
     init_vm(chunk);
@@ -221,7 +231,8 @@ void run(CHUNK *chunk) {
                     vm.stack_top[-2] = RETURN_TYPE(a.number op b.number);\
                     pop();\
                 } else {\
-                    /*runtime error*/\
+                    runtime_error("operands must be number");\
+                    return;\
                 }\
             } while(0)
 
@@ -284,9 +295,8 @@ void run(CHUNK *chunk) {
                 Value identifier = vm.chunk->constants.values[vm.addr];
                 Value value;
                 if (vm_get_global(identifier, &value) == 0) {
-                    //run time error
-                    printf("TODO, runtime error\n");
-                    break;
+                    runtime_error("global variable %*.s does not exist", AS_OBJ_STRING(identifier)->len, GET_STRING(AS_OBJ_STRING(identifier)));
+                    return;
                 }
                 push(value);
                 break;
@@ -303,8 +313,7 @@ void run(CHUNK *chunk) {
                 uint8_t arg_count = *vm.ip++;
                 OBJ_FUNCTION *f = AS_OBJ_FUNCTION(vm_stack_peek(arg_count));
                 if (f->arity != arg_count + 1) {
-                    //runtime error
-                    printf("expecting %d arguments but received %d\n", f->arity, arg_count);
+                    runtime_error("expecting %d arguments but received %d\n", f->arity, arg_count);
                     return;
                 }
                 vm_call(&f->chunk, f->arity);

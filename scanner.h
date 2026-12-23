@@ -5,11 +5,7 @@
 #include <ctype.h>
 
 
-typedef struct scanner {
-    const char *start;
-    const char *current;
-    int line;
-} SCANNER;
+
 
 typedef enum token_type {
     // Single-character tokens.
@@ -21,7 +17,7 @@ typedef enum token_type {
     TOKEN_BANG, TOKEN_BANG_EQUAL,
     TOKEN_EQUAL, TOKEN_EQUAL_EQUAL,
     TOKEN_GREATER, TOKEN_GREATER_EQUAL,
-    TOKEN_LESS, TOKEN_LESS_EQUAL,
+    TOKEN_LESS, TOKEN_LESS_EQUAL, TOKEN_PLUS_EQUAL, TOKEN_MINUS_EQUAL, TOKEN_STAR_EQUAL, TOKEN_SLASH_EQUAL,
     // Literals.
     TOKEN_IDENTIFIER, TOKEN_STRING, TOKEN_NUMBER,
     // Keywords.
@@ -39,6 +35,12 @@ typedef struct token {
     int len;
     int line;
 } TOKEN;
+
+typedef struct scanner {
+    const char *start;
+    const char *current;
+    int line;
+} SCANNER;
 
 SCANNER scanner;
 
@@ -104,10 +106,30 @@ TOKEN scan_a_token() {
         case ';': return make_token(TOKEN_SEMICOLON);
         case ',': return make_token(TOKEN_COMMA);
         case '.': return make_token(TOKEN_DOT);
-        case '-': return make_token(TOKEN_MINUS);
-        case '+': return make_token(TOKEN_PLUS);
-        case '/': return make_token(TOKEN_SLASH);
-        case '*': return make_token(TOKEN_STAR);
+        case '-': 
+            if (peek(0) == '=') {
+                scanner_advance();     
+                return make_token(TOKEN_MINUS_EQUAL); 
+            }
+            return make_token(TOKEN_MINUS);
+        case '+': 
+            if (peek(0) == '=') {
+                scanner_advance();         
+                return make_token(TOKEN_PLUS_EQUAL); 
+            }
+            return make_token(TOKEN_PLUS);
+        case '/': 
+            if (peek(0) == '=') {
+                scanner_advance();              
+                return make_token(TOKEN_SLASH_EQUAL); 
+            }
+            return make_token(TOKEN_SLASH);
+        case '*': 
+            if (peek(0) == '=') {
+                scanner_advance();
+                return make_token(TOKEN_STAR_EQUAL); 
+            }
+            return make_token(TOKEN_STAR);
 
         case '=':
             if (peek(0) == '=') {
