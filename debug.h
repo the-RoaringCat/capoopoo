@@ -45,12 +45,12 @@ int disassemble_instruction(CHUNK *chunk, int offset) {
             return offset + 3;
 
         case OP_DEFINE_GLOBAL:
-        case OP_CONSTANT:
+        case OP_CONSTANT:  
         case OP_GET_GLOBAL:
         case OP_SET_GLOBAL:
             switch (opcode) {
                 case OP_DEFINE_GLOBAL: printf("OP_DEFINE_GLOBAL"); break;
-                case OP_CONSTANT:      printf("OP_CONSTANT     "); break;
+                case OP_CONSTANT:      printf("OP_CONSTANT     "); break;           
                 case OP_GET_GLOBAL:    printf("OP_GET_GLOBAL   "); break;
                 case OP_SET_GLOBAL:    printf("OP_SET_GLOBAL   "); break;
             }
@@ -137,6 +137,33 @@ int disassemble_instruction(CHUNK *chunk, int offset) {
             printf("OP_BOOLEAN\n");
             return offset + 1;
 
+        case OP_GET_UPVALUE:
+            printf("OP_GET_UPVALUE\n");
+            return offset + 1;
+
+        case OP_SET_UPVALUE:
+            printf("OP_SET_UPVALUE\n");
+            return offset + 1;
+        
+        case OP_CLOSE_UPVALUE:
+            printf("OP_CLOSE_UPVALUE\n");
+            return offset + 1;
+
+        case OP_CLOSURE:                     
+            printf("OP_CLOSURE          ");
+            int count = AS_OBJ_FUNCTION((chunk->constants.values[addr]))->upvalue_count;
+            if (count == 0) {
+                printf("\n");
+            } else {
+                printf("is_local | index\n");
+            }
+            for (int i = 0; i < count; i++) {
+                uint8_t is_local = chunk->bytes[offset + 2 * i + 1];
+                uint8_t index = chunk->bytes[offset + 2 * i + 2];
+                printf("  |                         %s   |  %d\n", is_local == 1 ? "yes" : "no ", index);
+            }
+
+            return offset + 1 + 2 * count;
             
         default:
             printf("UNKNOWN OP      ");

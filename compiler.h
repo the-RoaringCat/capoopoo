@@ -21,6 +21,7 @@ typedef struct parser {
 typedef struct {
     TOKEN name;
     uint16_t depth;
+    int is_captured;
 } LOCAL;
 
 typedef struct {
@@ -28,17 +29,26 @@ typedef struct {
     int update_offset;
 } LOOP;
 
+typedef struct {
+    int is_local;
+    int index;
+} Upvalue;
+
 typedef struct compiler{
     struct compiler *previous_compiler;
     OBJ_FUNCTION *function;
     int is_function;
 
-    LOCAL locals[UINT16_MAX + 1];
+    LOCAL locals[UINT8_MAX + 1];
     int depth;
     int count;
 
-    LOOP loops[UINT16_MAX + 1];
+    Upvalue upvalues[UINT8_MAX + 1];
+    int upvalue_count; 
+
+    LOOP loops[UINT8_MAX + 1];
     int loop_count;
+
 } COMPILER;
 
 typedef enum {
@@ -192,7 +202,7 @@ int match(TokenType type) {
 
 static void emit_constant(Value constant, OPCODE opcode) {
     int index;
-    if (opcode == OP_GET_LOCAL) {
+    if (opcode == OP_GET_LOCAL || opcode == OP_GET_UPVALUE) {
         index = (int)constant.number;
     } else {
         index = add_constant(get_current_chunk(), constant);
@@ -216,12 +226,36 @@ OBJECT *new_function() {
     OBJ_FUNCTION *obj_fun_p = (OBJ_FUNCTION *)malloc(sizeof(OBJ_FUNCTION));
 
     obj_fun_p->arity = 0;
+    obj_fun_p->upvalue_count = 0;
     obj_fun_p->name = NULL;
     init_chunk(&obj_fun_p->chunk);
 
     OBJECT *obj_p = (OBJECT *)obj_fun_p;
     obj_p->type = FUNCTION;
     return obj_p;
+}
+
+OBJ_CLOSURE *new_closure(OBJ_FUNCTION *function) {
+    OBJ_CLOSURE *closure = (OBJ_CLOSURE *)malloc(sizeof(OBJ_CLOSURE));
+
+    closure->object.type = CLOSURE;
+    closure->function = function;
+    closure->upvalue_count = function->upvalue_count;
+
+    closure->upvalues = (OBJ_UPVALUE **)malloc(sizeof(OBJ_UPVALUE *) * function->upvalue_count);
+    for (int i = 0; i < closure->upvalue_count; i++) {
+        closure->upvalues[i] = NULL;
+    }
+    return closure;
+}
+
+OBJ_UPVALUE *new_upvalue(Value *vp) {
+    OBJ_UPVALUE *upvalue = (OBJ_UPVALUE *)malloc(sizeof(OBJ_UPVALUE));
+
+    upvalue->object.type = UPVALUE;
+    upvalue->vp = vp;
+    upvalue->next = NULL;
+    return upvalue;
 }
 
 void init_compiler(COMPILER *compiler, int is_function) {
@@ -232,16 +266,19 @@ void init_compiler(COMPILER *compiler, int is_function) {
     compiler->count = 0;
     compiler->depth = 0;
     compiler->loop_count = 0;
+    compiler->upvalue_count = 0;
     compiler->function = (OBJ_FUNCTION *)new_function();    
 }
 
 OBJECT *end_compiler() {
     OBJ_FUNCTION *obj_fun_p = current_compiler->function;
+    obj_fun_p->upvalue_count = current_compiler->upvalue_count;
 
 #if defined(DEBUG_IMPLEMENTATION)
     if (parser.is_error == 0)
         disassemble_chunk(obj_fun_p);
 #endif
+
     current_compiler = current_compiler->previous_compiler;
     return (OBJECT *)obj_fun_p;
 }
@@ -338,31 +375,70 @@ void assignment() {
     emit_bytes(len, prev[0], prev[1], prev[2], prev[3] + 1);
 }
 
-int find_local(TOKEN name) {
-    for (int i = current_compiler->count - 1; i >= 0; i--) {
-        LOCAL local = current_compiler->locals[i];
+int add_upvalue(COMPILER *compiler, int index, int is_local) {
+    for (int i = 0; i < compiler->upvalue_count; i++) {
+        if (index == compiler->upvalues[i].index &&
+            is_local == compiler->upvalues[i].is_local) return i;
+    }
+    
+    compiler->upvalues[compiler->upvalue_count].index = index;
+    compiler->upvalues[compiler->upvalue_count].is_local = is_local;
+    return compiler->upvalue_count++;
+}
+
+
+int find_local(TOKEN name, COMPILER *compiler) {
+    //search in all enclosing scope within a function
+    for (int i = compiler->count - 1; i >= 0; i--) {
+        LOCAL local = compiler->locals[i];
 
         if (local.name.len == name.len && memcmp(local.name.start, name.start, name.len) == 0)
             return i;
 
     }
-
     return -1; //not in locals then must be global
 }
 
-void variable() {
-    int local_index = find_local(parser.previous_token);
+int find_upvalue(TOKEN name, COMPILER *compiler) {
+    if (compiler->previous_compiler == NULL) return -1;
 
-    if (current_compiler->depth == 0 || local_index == -1) {
-        emit_constant(STRING_INIT(obj_constant_string_init(parser.previous_token.len, parser.previous_token.start)), OP_GET_GLOBAL);
+    int index = find_local(name, compiler->previous_compiler); //find the enclosing function's local
+    int upvalue_index;
+    if (index != -1) {
+        compiler->previous_compiler->locals[index].is_captured = 1;
+        upvalue_index = add_upvalue(compiler, index, 1); 
+        return upvalue_index;
+    } 
+
+    upvalue_index = find_upvalue(name, compiler->previous_compiler);
+    if (upvalue_index != -1) {
+       
+        return add_upvalue(compiler, upvalue_index, 0);
+    }
+    
+    return -1;
+}
+
+
+
+void variable() {
+    int local_index = find_local(parser.previous_token, current_compiler);
+    if (local_index != -1) {
+        emit_constant(NUMBER_INIT(local_index), OP_GET_LOCAL);
         return;
     }
 
-    emit_constant(NUMBER_INIT(local_index), OP_GET_LOCAL);
+    int upvalue_index= find_upvalue(parser.previous_token, current_compiler);
+    if (upvalue_index != -1) {
+        emit_constant(NUMBER_INIT(upvalue_index), OP_GET_UPVALUE);
+        return;
+    }
+
+    emit_constant(STRING_INIT(obj_constant_string_init(parser.previous_token.len, parser.previous_token.start)), OP_GET_GLOBAL);
 }
 
 void add_local_variable(TOKEN t) {
-    int index = find_local(t);
+    int index = find_local(t, current_compiler);
     if (index != -1 && current_compiler->locals[index].depth == current_compiler->depth) {
         compile_error("local variable redefination");
     }
@@ -370,6 +446,7 @@ void add_local_variable(TOKEN t) {
     LOCAL *new_local = &current_compiler->locals[current_compiler->count++];
     new_local->name = t;
     new_local->depth = current_compiler->depth;
+    new_local->is_captured = 0;
 }
 
 void variable_declaration() {
@@ -396,10 +473,18 @@ void begin_scope() {
     current_compiler->depth++;
 }
 
+void close_upvalue() {
+
+}
+
 void end_scope() {
     current_compiler->depth--;
     while (current_compiler->count > 0 && current_compiler->locals[current_compiler->count - 1].depth > current_compiler->depth) {
-        emit_bytes(1, OP_POP);
+        if (current_compiler->locals[current_compiler->count - 1].is_captured) {
+            emit_bytes(1, OP_CLOSE_UPVALUE);
+        } else {
+            emit_bytes(1, OP_POP);
+        }
         current_compiler->count--;
     }
 }
@@ -499,12 +584,19 @@ void function_defination(TOKEN name) {
     consume(TOKEN_LEFT_BRACE, "expecting a left brace '{' before function body");
     block();
     CHUNK *chunk = get_current_chunk();
-    if (chunk->bytes[chunk->len - 1] != OP_RETURN) {
+    if (chunk->len == 0 || chunk->bytes[chunk->len - 1] != OP_RETURN) {
         emit_bytes(2, OP_NIL, OP_RETURN);
     }
     OBJECT *function = end_compiler();
 
-    emit_constant(FUNCTION_INIT(function), OP_CONSTANT); //push to the stack
+    emit_constant(FUNCTION_INIT(function), OP_CLOSURE); //push to the stack, tell vm to create a closure
+
+    for (int i = 0; i < compiler.upvalue_count; i++) {
+        emit_bytes(1, (uint8_t)compiler.upvalues[i].is_local);
+        emit_bytes(1, (uint8_t)compiler.upvalues[i].index);
+    }
+
+
 }
 
 void function_declaration() {

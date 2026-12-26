@@ -13,6 +13,9 @@
 
 #define STRING_INIT(obj_p)      (Value){.type = VAL_STRING, .object = (obj_p)}
 #define FUNCTION_INIT(obj_p)    (Value){.type = VAL_FUNCTION, .object = (obj_p)}
+#define CLOSURE_INIT(obj_p)     (Value){.type = VAL_CLOSURE, .object = (obj_p)}
+#define UPVALUE_INIT(obj_p)     (Value){.type = VAL_UPVALUE, .object = (obj_p)}
+
 
 #define IS_NUMBER(value)        (value.type == VAL_NUMBER)
 #define IS_NIL(value)           (value.type == VAL_NIL)
@@ -20,15 +23,21 @@
 #define IS_STRING(value)        (value.type == VAL_STRING)
 #define IS_FUNCTION(value)      (value.type == VAL_FUNCTION)
 #define IS_TOMB(value)          (value.type == VAL_TOMB)
+#define IS_CLOSURE(value)       (value.type == VAL_CLOSURE)
+#define IS_UPVALUE(value)       (value.type == VAL_UPVALUE)
 
 #define AS_OBJ_STRING(value)    ((OBJ_STRING *)value.object)
 #define AS_OBJ_FUNCTION(value)  ((OBJ_FUNCTION *)value.object)
+#define AS_OBJ_CLOSURE(value)   ((OBJ_CLOSURE *)value.object)
+#define AS_OBJ_UPVALUE(value)   ((OBJ_UPVALUE *)value.object)
 
 #define GET_STRING(obj_string)  (((obj_string)->constant_string == NULL) ? (obj_string)->string : (obj_string)->constant_string)
 
 typedef enum {
     STRING = 0,
-    FUNCTION
+    FUNCTION,
+    CLOSURE,
+    UPVALUE
 } ObjectType;
 
 typedef struct object {
@@ -43,14 +52,14 @@ typedef struct obj_string {
     char string[];
 } OBJ_STRING;
 
-
-
 typedef enum {
     VAL_NIL = 0,
     VAL_BOOL,
     VAL_NUMBER,
     VAL_STRING,
     VAL_FUNCTION,
+    VAL_CLOSURE,
+    VAL_UPVALUE,
     VAL_TOMB
 } ValueType;
 
@@ -86,9 +95,24 @@ typedef struct da_chunk {
 typedef struct obj_function {
     OBJECT object;
     int arity;
+    int upvalue_count;
     CHUNK chunk;
     OBJ_STRING *name;
 } OBJ_FUNCTION;
+
+typedef struct obj_upvalue {
+    OBJECT object;
+    Value *vp;
+    Value value;
+    struct obj_upvalue *next;
+} OBJ_UPVALUE;
+
+typedef struct obj_closure {
+    OBJECT object;
+    OBJ_FUNCTION *function;
+    int upvalue_count;
+    OBJ_UPVALUE **upvalues; //array of pointer to upvalue, as upvalue are created dynamically
+} OBJ_CLOSURE;
 
 void init_value_array(ValueArray *va);
 void free_value_array(ValueArray *va);
@@ -126,8 +150,13 @@ void print_value(Value value) {
     } else if (IS_STRING(value)) {
         OBJ_STRING *obj_str_p = AS_OBJ_STRING(value);
         printf("\"%.*s\"", obj_str_p->len, (obj_str_p->constant_string ? obj_str_p->constant_string : obj_str_p->string));
-    } else if (IS_FUNCTION(value)) {
-        OBJ_FUNCTION *obj_fun_p = AS_OBJ_FUNCTION(value);
+    } else if (IS_FUNCTION(value) || IS_CLOSURE(value)) {
+        OBJ_FUNCTION *obj_fun_p;
+        if (IS_FUNCTION(value)) {
+            obj_fun_p = AS_OBJ_FUNCTION(value);
+        } else {
+            obj_fun_p = AS_OBJ_CLOSURE(value)->function;
+        }
         if (obj_fun_p->name == NULL) {
             printf("<script>");
             return;
@@ -154,6 +183,7 @@ uint8_t are_values_equal(Value a, Value b) {
 
     if (IS_FUNCTION(a))
         return (AS_OBJ_FUNCTION(a) == AS_OBJ_FUNCTION(b));
+    
 }
 
 //only nil and boolean.false are false

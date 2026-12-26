@@ -27,6 +27,8 @@ typedef struct virtual_machine {
     Value stack[1024];
     Value *stack_top;
 
+    OBJ_UPVALUE *open_upvalues;
+
     HashTable global_variables;
     HashTable string_pool;
 } VM;
@@ -35,7 +37,7 @@ typedef struct virtual_machine {
 
 VM vm;
 
-void init_vm(CHUNK *chunk);
+void init_vm(OBJ_FUNCTION *function);
 void free_vm();
 void init_vm_stack();
 OBJ_STRING *vm_allocate_string(OBJ_STRING *string);
@@ -43,7 +45,7 @@ void push(Value value);
 Value pop();
 void vm_call(CHUNK *chunk, uint8_t arity);
 void interpret(const char *source);
-void run(CHUNK *chunk);
+void run(OBJ_FUNCTION *function);
 
 #if defined(VM_IMPLEMENTATION)
 
@@ -75,10 +77,13 @@ void init_vm_frames() {
     vm.frame_top = vm.frames;
 }
 
-void init_vm(CHUNK *chunk) {
+void init_vm(OBJ_FUNCTION *function) {
     init_vm_stack();
     init_vm_frames();
-    vm_call(chunk, 0);
+    vm.open_upvalues = NULL;
+    OBJECT *closure = (OBJECT *)new_closure(function);
+    push(CLOSURE_INIT(closure));
+    vm_call(&function->chunk, 1);
     hash_table_init(&vm.global_variables);
     hash_table_init(&vm.string_pool);
 }
@@ -100,6 +105,14 @@ void vm_call(CHUNK *chunk, uint8_t arity) {
     vm.frame_top++;
 }
 
+void vm_close_upvalue(Value *vp) {
+    while (vm.open_upvalues != NULL && vm.open_upvalues->vp >= vp) {
+        vm.open_upvalues->value = *vm.open_upvalues->vp;
+        vm.open_upvalues->vp = &vm.open_upvalues->value;
+        vm.open_upvalues = vm.open_upvalues->next;
+    }
+}
+
 void vm_return() {
     Value return_value = pop();
     vm.frame_top--;
@@ -108,6 +121,7 @@ void vm_return() {
     vm.chunk = top.chunk;
     vm.ip = top.return_ip;
     vm.stack_top = top.frame_pointer;
+    vm_close_upvalue(vm.stack_top);
     //pop();
     push(return_value);
 }
@@ -139,8 +153,9 @@ Value vm_stack_peek(int which) {
 void interpret(const char *source) {
     OBJ_FUNCTION *obj_fun_p = compile(source);
     if (obj_fun_p == NULL) return;
-    
-    run(&obj_fun_p->chunk);  
+
+    run(obj_fun_p);  
+    pop();
 }
 
 
@@ -216,8 +231,36 @@ void runtime_error(char *message, ...) {
     va_end(args);
 }
 
-void run(CHUNK *chunk) {
-    init_vm(chunk);
+OBJ_UPVALUE *capture_upvalue(Value* vp) {
+    OBJ_UPVALUE *curr = vm.open_upvalues;
+    OBJ_UPVALUE *prev = NULL;
+
+    while (curr != NULL && curr->vp > vp) {
+        prev = curr;
+        curr = curr->next;
+    }
+
+    //found one refering to the same value
+    if (curr != NULL && curr->vp == vp) {
+        return curr;
+    }
+
+    OBJ_UPVALUE *new_ = new_upvalue(vp);
+    new_->next = curr;
+    if (prev == NULL) {
+        vm.open_upvalues = new_; 
+        return new_;
+    }
+
+    prev->next = new_;
+
+    return new_;
+}
+
+
+
+void run(OBJ_FUNCTION *function) {
+    init_vm(function);
 
     while (1) {
         uint8_t opcode = *vm.ip++;
@@ -257,6 +300,22 @@ void run(CHUNK *chunk) {
                 break;
             }   
 
+            case OP_CLOSURE: {
+                Value function = vm.chunk->constants.values[vm.addr];
+                OBJ_CLOSURE *closure = new_closure(AS_OBJ_FUNCTION(function));
+                for (int i = 0; i < closure->upvalue_count; i++) {
+                    int is_local = *vm.ip++;
+                    int index = *vm.ip++;
+                    if (is_local) {
+                        closure->upvalues[i] = capture_upvalue(vm.frame_top[-1].frame_pointer + index);   
+                    } else {
+                        closure->upvalues[i] = AS_OBJ_CLOSURE(vm.frame_top[-1].frame_pointer[0])->upvalues[index];
+                    }
+                }
+                push(CLOSURE_INIT((OBJECT *)closure));
+                break;
+            }
+
             case OP_PLUS: 
                 if (IS_STRING(vm_stack_peek(1)) && IS_STRING(vm_stack_peek(0))) {
                     //mem leak here
@@ -295,12 +354,26 @@ void run(CHUNK *chunk) {
                 Value identifier = vm.chunk->constants.values[vm.addr];
                 Value value;
                 if (vm_get_global(identifier, &value) == 0) {
-                    runtime_error("global variable %*.s does not exist", AS_OBJ_STRING(identifier)->len, GET_STRING(AS_OBJ_STRING(identifier)));
+                    runtime_error("global variable \"%.*s\" does not exist", AS_OBJ_STRING(identifier)->len, GET_STRING(AS_OBJ_STRING(identifier)));
                     return;
                 }
                 push(value);
                 break;
             }
+
+            case OP_GET_UPVALUE:
+                push(*AS_OBJ_CLOSURE(vm.frame_top[-1].frame_pointer[0])->upvalues[vm.addr]->vp);
+                break;
+
+
+            case OP_SET_UPVALUE:
+                *AS_OBJ_CLOSURE(vm.frame_top[-1].frame_pointer[0])->upvalues[vm.addr]->vp = vm_stack_peek(0);
+                break;
+
+            case OP_CLOSE_UPVALUE:
+                vm_close_upvalue(vm.stack_top - 1);
+                pop();
+                break;
 
             case OP_GET_LOCAL: 
                 push(vm.frame_top[-1].frame_pointer[vm.addr]);
@@ -311,7 +384,7 @@ void run(CHUNK *chunk) {
 
             case OP_CALL:
                 uint8_t arg_count = *vm.ip++;
-                OBJ_FUNCTION *f = AS_OBJ_FUNCTION(vm_stack_peek(arg_count));
+                OBJ_FUNCTION *f = AS_OBJ_CLOSURE(vm_stack_peek(arg_count))->function;
                 if (f->arity != arg_count + 1) {
                     runtime_error("expecting %d arguments but received %d\n", f->arity, arg_count);
                     return;
@@ -337,6 +410,7 @@ void run(CHUNK *chunk) {
         }   
     }
 done:
+    pop();
     printf("finished\n");
     free_vm();
 }
